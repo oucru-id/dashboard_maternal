@@ -223,7 +223,9 @@ ANC tercatat**, bukan tanggal episode.
    lulus; `nestedFieldReviewRequired` tetap `true` sampai struktur nested ditelaah.
 3. Jalankan `runMatneoBaselineAudit()` dan rekonsiliasi hasil dengan snapshot QA;
    angka baseline non-PII ditulis sebagai log `matneo_baseline_audit` dan tidak
-   digunakan sebagai konstanta aplikasi.
+   digunakan sebagai konstanta aplikasi. Pastikan jumlah serta distinct episode
+   pada cohort, ANC app view, dan high-risk sama, dengan seluruh metrik
+   `*_missing_*` / `*_not_in_*` bernilai nol.
 4. Konfirmasi scheduled SQL ANC V1.1 benar-benar telah dieksekusi dan downstream
    views tetap kompatibel.
 5. Provision security dataset/table secara terkontrol dan beri deployer hanya

@@ -121,11 +121,27 @@ function runMatneoBaselineAudit() {
     '  (SELECT COUNT(*) FROM ' + getMatneoTablePath_('ANC_ENCOUNTERS') + ') AS anc_source_encounters,',
     '  (SELECT COUNTIF(pregnancy_linkage_status = \'DIRECT_LINKED\' AND pregnancy_episode_id IS NOT NULL)',
     '   FROM ' + getMatneoTablePath_('ANC_ENCOUNTERS') + ') AS direct_linked_encounters,',
+    '  (SELECT COUNT(*) FROM ' + getMatneoTablePath_('ANC_APP_VIEW') + ') AS anc_app_view_episodes,',
+    '  (SELECT COUNT(DISTINCT pregnancy_episode_id) FROM ' + getMatneoTablePath_('ANC_APP_VIEW') + ') AS distinct_anc_app_view_episodes,',
     '  (SELECT COUNTIF(has_linked_anc) FROM ' + getMatneoTablePath_('ANC_APP_VIEW') + ') AS episodes_with_linked_anc,',
     '  (SELECT COUNTIF(NOT has_linked_anc) FROM ' + getMatneoTablePath_('ANC_APP_VIEW') + ') AS episodes_without_linked_anc,',
+    '  (SELECT COUNT(*) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS high_risk_rows,',
+    '  (SELECT COUNT(DISTINCT pregnancy_episode_id) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS distinct_high_risk_episodes,',
     '  (SELECT COUNTIF(ever_high_risk_evidence) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS ever_high_risk_evidence,',
     '  (SELECT COUNTIF(latest_high_risk_evidence) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS latest_high_risk_evidence,',
-    '  (SELECT COUNTIF(has_latest_evidence_conflict) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS latest_evidence_conflicts'
+    '  (SELECT COUNTIF(has_latest_evidence_conflict) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS latest_evidence_conflicts,',
+    '  (SELECT COUNT(*) FROM ' + getMatneoTablePath_('PREGNANCY_COHORT') + ' p',
+    '   LEFT JOIN ' + getMatneoTablePath_('ANC_APP_VIEW') + ' a USING (pregnancy_episode_id)',
+    '   WHERE a.pregnancy_episode_id IS NULL) AS cohort_missing_anc_app_view,',
+    '  (SELECT COUNT(*) FROM ' + getMatneoTablePath_('ANC_APP_VIEW') + ' a',
+    '   LEFT JOIN ' + getMatneoTablePath_('PREGNANCY_COHORT') + ' p USING (pregnancy_episode_id)',
+    '   WHERE p.pregnancy_episode_id IS NULL) AS anc_app_view_not_in_cohort,',
+    '  (SELECT COUNT(*) FROM ' + getMatneoTablePath_('PREGNANCY_COHORT') + ' p',
+    '   LEFT JOIN ' + getMatneoTablePath_('HIGH_RISK') + ' r USING (pregnancy_episode_id)',
+    '   WHERE r.pregnancy_episode_id IS NULL) AS cohort_missing_high_risk,',
+    '  (SELECT COUNT(*) FROM ' + getMatneoTablePath_('HIGH_RISK') + ' r',
+    '   LEFT JOIN ' + getMatneoTablePath_('PREGNANCY_COHORT') + ' p USING (pregnancy_episode_id)',
+    '   WHERE p.pregnancy_episode_id IS NULL) AS high_risk_not_in_cohort'
   ].join('\n'), [], { maxRows: 1, useQueryCache: false });
   const report = {
     generatedAt: new Date().toISOString(),
