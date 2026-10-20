@@ -86,6 +86,10 @@ function runMatneoSchemaAudit() {
   });
   const report = {
     success: missingTables.length === 0 && missingColumns.length === 0,
+    contractLevel: 'TOP_LEVEL_COLUMNS',
+    topLevelContractPassed: missingTables.length === 0 && missingColumns.length === 0,
+    nestedFieldReviewRequired: true,
+    nestedFieldPathCount: nestedPaths.length,
     actor: actor,
     projectId: MATNEO_V2_CONFIG.PROJECT_ID,
     datasetId: MATNEO_V2_CONFIG.DATASET_ID,
@@ -98,6 +102,9 @@ function runMatneoSchemaAudit() {
   console.info(JSON.stringify({
     component: 'matneo_schema_audit',
     success: report.success,
+    contract_level: report.contractLevel,
+    nested_field_review_required: report.nestedFieldReviewRequired,
+    nested_field_path_count: report.nestedFieldPathCount,
     table_count: tableNames.length,
     missing_table_count: missingTables.length,
     missing_column_count: missingColumns.length
@@ -120,8 +127,14 @@ function runMatneoBaselineAudit() {
     '  (SELECT COUNTIF(latest_high_risk_evidence) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS latest_high_risk_evidence,',
     '  (SELECT COUNTIF(has_latest_evidence_conflict) FROM ' + getMatneoTablePath_('HIGH_RISK') + ') AS latest_evidence_conflicts'
   ].join('\n'), [], { maxRows: 1, useQueryCache: false });
-  return {
+  const report = {
     generatedAt: new Date().toISOString(),
     baseline: rows.length ? rows[0] : {}
   };
+  console.info(JSON.stringify({
+    component: 'matneo_baseline_audit',
+    generated_at: report.generatedAt,
+    baseline: report.baseline
+  }));
+  return report;
 }

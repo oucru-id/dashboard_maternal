@@ -218,9 +218,12 @@ ANC tercatat**, bukan tanggal episode.
 
 1. Jalankan `runMatneoSchemaAudit()` dari editor Apps Script sebagai pemilik.
 2. Pastikan semua tabel/kolom wajib tersedia dan telaah nested field paths untuk
-   `anc_history`, `reported_k1_k6`, serta `anc_12t_documentation`.
+   `anc_history`, `reported_k1_k6`, serta `anc_12t_documentation`. Nilai
+   `success: true` pada audit ini berarti kontrak tabel dan kolom top-level
+   lulus; `nestedFieldReviewRequired` tetap `true` sampai struktur nested ditelaah.
 3. Jalankan `runMatneoBaselineAudit()` dan rekonsiliasi hasil dengan snapshot QA;
-   angka baseline tidak digunakan sebagai konstanta aplikasi.
+   angka baseline non-PII ditulis sebagai log `matneo_baseline_audit` dan tidak
+   digunakan sebagai konstanta aplikasi.
 4. Konfirmasi scheduled SQL ANC V1.1 benar-benar telah dieksekusi dan downstream
    views tetap kompatibel.
 5. Provision security dataset/table secara terkontrol dan beri deployer hanya

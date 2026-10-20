@@ -121,6 +121,9 @@ assert(sources.schema.includes('INFORMATION_SCHEMA.COLUMNS'));
 assert(sources.schema.includes('INFORMATION_SCHEMA.COLUMN_FIELD_PATHS'));
 assert(sources.schema.includes('runMatneoBaselineAudit'));
 assert(sources.schema.includes('distinct_pregnancy_episodes'));
+assert(sources.schema.includes("contractLevel: 'TOP_LEVEL_COLUMNS'"));
+assert(sources.schema.includes('nestedFieldReviewRequired: true'));
+assert(sources.schema.includes("component: 'matneo_baseline_audit'"));
 assert(sources.bigQuery.includes('maximumBytesBilled'));
 assert(sources.bigQuery.includes('maxRows'));
 
