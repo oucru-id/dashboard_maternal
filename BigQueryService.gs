@@ -11,14 +11,19 @@
  * @param {Array} params - Query parameters (optional)
  * @returns {Object} Query results
  */
-function runQuery_(sql, params) {
+function runQuery_(sql, params, options) {
+  const settings = options || {};
   const location = resolveQueryLocation_(sql);
-  const timeoutMs = 30000;
+  const timeoutMs = Math.max(1000, Math.min(Number(settings.timeoutMs || 30000), 120000));
+  const maxRows = settings.maxRows == null ? null : Math.max(0, Number(settings.maxRows));
   const request = {
     query: sql,
     useLegacySql: false,
     timeoutMs: timeoutMs
   };
+  if (maxRows !== null && maxRows > 0) {
+    request.maxResults = maxRows;
+  }
   
   if (location) {
     request.location = location;
@@ -27,6 +32,13 @@ function runQuery_(sql, params) {
   if (params && params.length) {
     request.parameterMode = 'NAMED';
     request.queryParameters = params;
+  }
+
+  if (settings.maximumBytesBilled) {
+    request.maximumBytesBilled = String(settings.maximumBytesBilled);
+  }
+  if (settings.useQueryCache === false) {
+    request.useQueryCache = false;
   }
   
   try {
@@ -60,17 +72,24 @@ function runQuery_(sql, params) {
     }
 
     // Fetch remaining pages (if any) so callers get a complete row set.
-    if (queryResults.pageToken && jobId) {
+    if (maxRows !== null && queryResults.rows && queryResults.rows.length > maxRows) {
+      queryResults.rows = queryResults.rows.slice(0, maxRows);
+      delete queryResults.pageToken;
+    } else if (queryResults.pageToken && jobId) {
       const allRows = (queryResults.rows || []).slice();
       let pageToken = queryResults.pageToken;
-      while (pageToken && Date.now() < deadline) {
-        const opts = { pageToken: pageToken, maxResults: 1000 };
+      while (pageToken && Date.now() < deadline && (maxRows === null || allRows.length < maxRows)) {
+        const remaining = maxRows === null ? 1000 : Math.min(1000, maxRows - allRows.length);
+        const opts = { pageToken: pageToken, maxResults: remaining };
         if (jobLocation) opts.location = jobLocation;
         const page = BigQuery.Jobs.getQueryResults(jobProjectId, jobId, opts);
         if (page && page.rows && page.rows.length) {
           allRows.push.apply(allRows, page.rows);
         }
         pageToken = page.pageToken;
+      }
+      if (pageToken && (maxRows === null || allRows.length < maxRows)) {
+        throw new Error('Query pagination did not complete within ' + timeoutMs + 'ms.');
       }
       queryResults.rows = allRows;
       delete queryResults.pageToken;
@@ -230,8 +249,8 @@ function bqValueToJs_(field, value) {
   return value;
 }
 
-function queryObjects_(sql, params) {
-  return rowsToObjects_(runQuery_(sql, params));
+function queryObjects_(sql, params, options) {
+  return rowsToObjects_(runQuery_(sql, params, options));
 }
 
 function generateUUID_() {

@@ -1,5 +1,9 @@
 # Dashboard Maternal - MATNEO Clinical MVP
 
+> **Branch MATNEO 2.0:** `feat/matneo-2-mvp` menambahkan backend baru secara
+> berdampingan. UI dan deployment lama belum dialihkan. Jangan deploy branch ini
+> sebelum schema live, IAM, identity, dan mapping wilayah melewati gate di bawah.
+
 Google Apps Script web app untuk menelusuri riwayat klinis maternal dengan alur:
 
 ```text
@@ -142,3 +146,89 @@ Uji dengan akun dan data uji yang sah:
 15. Rekonsiliasi faktor baru: BMI awal <18,5 = 1.279; plasenta previa = 21; presentasi sungsang = 29; malpresentasi lain = 13; paritas tinggi = 71; jarak kehamilan <2 tahun = 384. Perbedaan harus dijelaskan oleh filter aplikasi yang aktif.
 
 Pemeriksaan lokal memastikan struktur, sintaks, dan rendering dengan mock data. Hasil tersebut belum membuktikan permission BigQuery, deployment version, atau isi read model pada environment live.
+
+## MATNEO 2.0 backend foundation
+
+Fondasi baru membaca `spheres-lombok-barat.matneo_matching` dengan
+`pregnancy_episode_id` sebagai integration key. Kode lama yang memakai
+`patient_key`/`pregnancy_key` tetap dipertahankan sebagai baseline sampai frontend
+baru selesai dan tidak digunakan oleh endpoint MATNEO 2.0.
+
+Kontrak kolom statis dicocokkan dengan repository data-engineering
+`oucru-id/matneo-2.0-spheres` commit `82384b65`. Pemeriksaan ini tidak menggantikan
+audit schema dan query terhadap BigQuery live.
+
+Read model yang diizinkan:
+
+- `t_pregnancy_cohort_all_sources`
+- `t_anc_encounter_all_sources`
+- `v_anc_pregnancy_history`
+- `v_anc_pregnancy_summary`
+- `v_anc_anchor_with_history`
+- `t_pregnancy_high_risk_bnba`
+
+`MatneoQueryPolicy.gs` menolak DDL/DML, membatasi referensi tabel, jumlah row,
+durasi query, dan bytes billed. Query klinis baru tidak dapat memakai tabel di
+luar allowlist tersebut.
+
+### Identity dan authorization
+
+Endpoint V2 memakai email Google Workspace dari `Session.getActiveUser()` dan
+menolak akses jika identitas kosong, domain tidak diizinkan, user tidak aktif,
+role tidak valid, permission tidak tersedia, atau scope wilayah tidak dapat
+dibuktikan. Tidak ada password baru pada jalur MATNEO 2.0.
+
+Script Property wajib sebelum pengujian development:
+
+- `MATNEO_ALLOWED_DOMAINS`: daftar domain yang diizinkan, dipisahkan koma dan
+  tanpa karakter `@`.
+
+Registry authorization dirancang di dataset terpisah:
+
+- `spheres-lombok-barat.matneo_app_security.users`
+- `spheres-lombok-barat.matneo_app_security.user_scopes`
+
+DDL sumber tersedia pada `SQL_CreateMatneoSecurityTables.sql`, tetapi tidak boleh
+dijalankan sebelum dataset location, IAM, dan pemilik data disetujui. Role V2:
+`admin`, `kabupaten`, `puskesmas`, dan `reviewer`. Permission NIK lengkap,
+clinical detail, dan cross-region disimpan terpisah dari role.
+
+Role `puskesmas` sengaja fail-closed melalui
+`PUSKESMAS_SCOPE_ENABLED: false`. `puskesmas_group_candidate` hanya label/filter
+presentasi dan tidak pernah digunakan sebagai bukti tanggung jawab wilayah.
+
+### Endpoint backend V2
+
+- `getMatneoBootstrap`
+- `getMatneoDashboardFilters` / `getMatneoDashboardSummary`
+- `searchMatneoPregnancyEpisodes`
+- `getMatneoMotherEpisodes` / `getMatneoPregnancyOverview`
+- `getMatneoAncTimeline` / `getMatneoAncEncounterDetail`
+- `getMatneoHighRiskPregnancies` / `getMatneoPregnancyRiskDetail`
+- `getMatneoDataQualitySummary` / `getMatneoUnlinkedAncQueue`
+
+Daftar dan dashboard tidak mengambil nested ANC history. Riwayat ANC hanya
+diambil setelah satu episode dipilih dan dibentuk ulang dari kolom klinis yang
+diizinkan. JSON mentah clinical detail/provenance hanya dikirim ketika source
+encounter dibuka oleh akun yang juga memiliki izin NIK lengkap; akun lain
+menerima `raw_evidence_redacted: true`. Filter tanggal selalu berarti **tanggal
+ANC tercatat**, bukan tanggal episode.
+
+### Gate sebelum frontend dan deployment
+
+1. Jalankan `runMatneoSchemaAudit()` dari editor Apps Script sebagai pemilik.
+2. Pastikan semua tabel/kolom wajib tersedia dan telaah nested field paths untuk
+   `anc_history`, `reported_k1_k6`, serta `anc_12t_documentation`.
+3. Jalankan `runMatneoBaselineAudit()` dan rekonsiliasi hasil dengan snapshot QA;
+   angka baseline tidak digunakan sebagai konstanta aplikasi.
+4. Konfirmasi scheduled SQL ANC V1.1 benar-benar telah dieksekusi dan downstream
+   views tetap kompatibel.
+5. Provision security dataset/table secara terkontrol dan beri deployer hanya
+   BigQuery Job User, Data Viewer untuk read model klinis, serta hak minimum pada
+   tabel security.
+6. Uji bahwa `Session.getActiveUser().getEmail()` tersedia pada deployment domain;
+   identitas kosong harus tetap ditolak.
+7. Setujui verified responsibility mapping dan implementasikan filter baris
+   berbasis mapping tersebut sebelum mengaktifkan akses role `puskesmas`.
+8. Setelah frontend selesai, deploy version development, periksa Executions /
+   Cloud Logging, lalu uji URL `/exec` dalam sesi fresh/incognito.
