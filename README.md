@@ -214,6 +214,14 @@ encounter dibuka oleh akun yang juga memiliki izin NIK lengkap; akun lain
 menerima `raw_evidence_redacted: true`. Filter tanggal selalu berarti **tanggal
 ANC tercatat**, bukan tanggal episode.
 
+Dashboard mengagregasi `reported_k1_k6` dan `anc_12t_documentation` langsung
+dari read model. K1-K6 berarti label kunjungan yang dilaporkan sumber, bukan
+kunjungan yang diverifikasi aplikasi. Dua belas flag 12T berarti tersedianya
+dokumentasi per komponen, bukan bukti otomatis kelengkapan atau mutu layanan.
+Filter tanggal memilih episode yang memiliki minimal satu ANC direct-linked
+pada rentang tersebut; ringkasan K1-K6, 12T, dan risiko tetap merupakan ringkasan
+longitudinal episode dari read model upstream.
+
 ### Gate sebelum frontend dan deployment
 
 1. Jalankan `runMatneoSchemaAudit()` dari editor Apps Script sebagai pemilik.
