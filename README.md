@@ -221,6 +221,8 @@ ANC tercatat**, bukan tanggal episode.
    `anc_history`, `reported_k1_k6`, serta `anc_12t_documentation`. Nilai
    `success: true` pada audit ini berarti kontrak tabel dan kolom top-level
    lulus; `nestedFieldReviewRequired` tetap `true` sampai struktur nested ditelaah.
+   Jalankan `runMatneoNestedSchemaAudit()` untuk mencetak hanya schema nested
+   K1-K6, 12T, ANC history, dan risk evidence tanpa membaca data pasien.
 3. Jalankan `runMatneoBaselineAudit()` dan rekonsiliasi hasil dengan snapshot QA;
    angka baseline non-PII ditulis sebagai log `matneo_baseline_audit` dan tidak
    digunakan sebagai konstanta aplikasi. Pastikan jumlah serta distinct episode

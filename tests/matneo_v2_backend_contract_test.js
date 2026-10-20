@@ -120,6 +120,7 @@ assert(sources.quality.includes('belum memiliki episode definitif'));
 assert(sources.schema.includes('INFORMATION_SCHEMA.COLUMNS'));
 assert(sources.schema.includes('INFORMATION_SCHEMA.COLUMN_FIELD_PATHS'));
 assert(sources.schema.includes('runMatneoBaselineAudit'));
+assert(sources.schema.includes('runMatneoNestedSchemaAudit'));
 assert(sources.schema.includes('distinct_pregnancy_episodes'));
 assert(sources.schema.includes('distinct_anc_app_view_episodes'));
 assert(sources.schema.includes('distinct_high_risk_episodes'));
@@ -128,6 +129,7 @@ assert(sources.schema.includes('cohort_missing_high_risk'));
 assert(sources.schema.includes("contractLevel: 'TOP_LEVEL_COLUMNS'"));
 assert(sources.schema.includes('nestedFieldReviewRequired: true'));
 assert(sources.schema.includes("component: 'matneo_baseline_audit'"));
+assert(sources.schema.includes("component: 'matneo_nested_schema_audit'"));
 assert(sources.bigQuery.includes('maximumBytesBilled'));
 assert(sources.bigQuery.includes('maxRows'));
 

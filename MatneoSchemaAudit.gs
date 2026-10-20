@@ -112,6 +112,67 @@ function runMatneoSchemaAudit() {
   return report;
 }
 
+function runMatneoNestedSchemaAudit() {
+  requireMatneoOwnerExecution_();
+  const targets = {
+    v_anc_pregnancy_history: ['anc_encounters'],
+    v_anc_pregnancy_summary: ['reported_k1_k6', 'anc_12t_documentation'],
+    v_anc_anchor_with_history: ['reported_k1_k6', 'anc_12t_documentation', 'anc_history'],
+    t_pregnancy_high_risk_bnba: [
+      'ever_risk_factors', 'latest_supported_risk_factors',
+      'latest_conflicting_factor_codes', 'risk_evidence_sample'
+    ]
+  };
+  const columnsPath = '`' + MATNEO_V2_CONFIG.PROJECT_ID + '.' +
+    MATNEO_V2_CONFIG.DATASET_ID + '.INFORMATION_SCHEMA.COLUMNS`';
+  const fieldPathsPath = '`' + MATNEO_V2_CONFIG.PROJECT_ID + '.' +
+    MATNEO_V2_CONFIG.DATASET_ID + '.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS`';
+  const predicates = Object.keys(targets).map(function(tableName) {
+    const columns = targets[tableName].map(function(columnName) {
+      return "'" + columnName.replace(/'/g, "''") + "'";
+    }).join(', ');
+    return "(table_name = '" + tableName.replace(/'/g, "''") +
+      "' AND column_name IN (" + columns + '))';
+  }).join('\n    OR ');
+  const topLevelColumns = queryMatneoObjects_([
+    'SELECT table_name, column_name, data_type, is_nullable, ordinal_position',
+    'FROM ' + columnsPath,
+    'WHERE ' + predicates,
+    'ORDER BY table_name, ordinal_position'
+  ].join('\n'), [], { allowInformationSchema: true, maxRows: 100 });
+  const nestedPaths = queryMatneoObjects_([
+    'SELECT table_name, column_name, field_path, data_type',
+    'FROM ' + fieldPathsPath,
+    'WHERE ' + predicates,
+    'ORDER BY table_name, column_name, field_path'
+  ].join('\n'), [], { allowInformationSchema: true, maxRows: 1000 });
+  const reports = Object.keys(targets).map(function(tableName) {
+    const report = {
+      tableName: tableName,
+      targetColumns: targets[tableName],
+      topLevelColumns: topLevelColumns.filter(function(row) {
+        return row.table_name === tableName;
+      }),
+      nestedFieldPaths: nestedPaths.filter(function(row) {
+        return row.table_name === tableName;
+      })
+    };
+    console.info(JSON.stringify({
+      component: 'matneo_nested_schema_audit',
+      table_name: report.tableName,
+      target_columns: report.targetColumns,
+      top_level_columns: report.topLevelColumns,
+      nested_field_paths: report.nestedFieldPaths
+    }));
+    return report;
+  });
+  return {
+    generatedAt: new Date().toISOString(),
+    reviewRequired: true,
+    reports: reports
+  };
+}
+
 function runMatneoBaselineAudit() {
   requireMatneoOwnerExecution_();
   const rows = queryMatneoObjects_([
