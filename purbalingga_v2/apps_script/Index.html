@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <aside class="sidebar" aria-label="Navigasi utama">
+      <div class="brand">
+        <div class="brand-mark">M</div>
+        <div><strong>MATNEO</strong><span>Purbalingga</span></div>
+      </div>
+      <nav id="main-nav">
+        <button class="nav-item active" data-page="overview"><span>01</span>Ringkasan Eksekutif</button>
+        <button class="nav-item" data-page="facility"><span>02</span>Wilayah &amp; Fasilitas</button>
+        <button class="nav-item" data-page="clinical"><span>03</span>Profil Risiko Klinis</button>
+        <button class="nav-item" data-page="review"><span>04</span>Review &amp; Kualitas Data</button>
+        <button class="nav-item" data-page="bnba"><span>05</span>BNBA &amp; Detail Kehamilan</button>
+      </nav>
+      <div class="sidebar-note">
+        <span class="status-dot"></span>
+        <div><strong>Evidence pemantauan</strong><small>Bukan diagnosis klinis otomatis</small></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button id="menu-toggle" class="icon-button mobile-only" aria-label="Buka navigasi">☰</button>
+        <div><h1 id="page-title">Ringkasan Eksekutif</h1><p id="refresh-info">Memuat informasi sumber…</p></div>
+        <div class="user-chip"><div class="avatar" id="user-initial">—</div><div><strong id="user-name">Memuat…</strong><span id="user-role">—</span></div></div>
+      </header>
+
+      <section class="filter-panel" aria-label="Filter global">
+        <div class="filter-heading"><div><strong>Filter global</strong><span>Seluruh kartu, grafik, dan tabel mengikuti filter ini.</span></div><button id="filter-toggle" class="text-button mobile-only">Tampilkan</button></div>
+        <div id="filter-fields" class="filter-grid">
+          <label>Kelompok pemantauan<select id="filter-monitoring">
+            <option value="ALL">Semua episode</option>
+            <option value="01_POTENTIAL_ONGOING">Berpotensi masih hamil</option>
+            <option value="02_RECENTLY_PAST_HPL">Baru melewati HPL</option>
+            <option value="03_LONG_OVERDUE_OUTCOME_MISSING">Lama melewati HPL, luaran belum tercatat</option>
+            <option value="04_HISTORICAL_OUTCOME">Luaran historis tercatat</option>
+            <option value="05_DATING_DATA_INCOMPLETE">Data penanggalan tidak lengkap</option>
+          </select></label>
+          <label>Puskesmas<select id="filter-facility"><option value="">Semua Puskesmas</option></select></label>
+          <label>Desa/kelurahan<select id="filter-village"><option value="">Semua desa/kelurahan</option></select></label>
+          <label>Evidence risiko<select id="filter-status"><option value="">Semua status evidence</option></select></label>
+          <label>Faktor risiko<select id="filter-risk"><option value="">Semua faktor risiko</option></select></label>
+          <label>Status review<select id="filter-review"><option value="ALL">Semua</option><option value="REQUIRED">Review diperlukan</option><option value="NOT_REQUIRED">Review tidak diperlukan</option></select></label>
+          <label>Ketersediaan ANC<select id="filter-anc"><option value="ALL">Semua</option><option value="AVAILABLE">ANC tertaut tersedia</option><option value="MISSING">Tanpa ANC tertaut</option></select></label>
+          <label>HPHT mulai<input id="filter-hpht-from" type="date"></label>
+          <label>HPHT sampai<input id="filter-hpht-to" type="date"></label>
+          <label>ANC terakhir mulai<input id="filter-anc-from" type="date"></label>
+          <label>ANC terakhir sampai<input id="filter-anc-to" type="date"></label>
+          <div class="filter-actions"><button id="reset-filters" class="button secondary">Atur ulang</button><button id="apply-filters" class="button primary">Terapkan filter</button></div>
+        </div>
+      </section>
+
+      <div id="notice" class="notice hidden" role="status"></div>
+      <div id="loading" class="loading-overlay hidden" aria-live="polite"><div class="spinner"></div><strong>Menyiapkan data…</strong><span>Kueri besar diproses aman di server.</span></div>
+
+      <section id="page-overview" class="page active">
+        <div id="overview-kpis" class="kpi-grid"></div>
+        <div class="chart-grid">
+          <article class="panel span-7"><div class="panel-title"><div><h2>Status evidence risiko</h2><p>Episode unik pada filter aktif</p></div></div><div class="chart-wrap"><canvas id="chart-evidence"></canvas></div></article>
+          <article class="panel span-5"><div class="panel-title"><div><h2>Status pemantauan kehamilan</h2><p>Risiko dan review per kelompok</p></div></div><div class="chart-wrap"><canvas id="chart-monitoring"></canvas></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Faktor risiko terbanyak</h2><p>Faktor dapat tumpang tindih; bukan total episode</p></div></div><div class="chart-wrap tall"><canvas id="chart-risk"></canvas></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Evidence risiko menurut Puskesmas</h2><p>Jumlah dan proporsi terhadap seluruh episode</p></div></div><div class="chart-wrap tall"><canvas id="chart-facility"></canvas></div></article>
+          <article class="panel span-5"><div class="panel-title"><div><h2>Ringkasan kualitas data</h2><p>Episode unik, kategori dapat tumpang tindih</p></div></div><div class="chart-wrap"><canvas id="chart-quality"></canvas></div></article>
+          <article class="panel span-7"><div class="panel-title"><div><h2>Tren snapshot harian</h2><p id="trend-caption">Dibentuk setelah setiap refresh V3</p></div></div><div class="chart-wrap"><canvas id="chart-trend"></canvas></div></article>
+        </div>
+      </section>
+
+      <section id="page-facility" class="page">
+        <div class="section-heading"><div><h2>Pemantauan wilayah dan fasilitas</h2><p>Kabupaten → Puskesmas → desa/kelurahan → BNBA</p></div></div>
+        <div class="chart-grid">
+          <article class="panel span-6"><div class="panel-title"><div><h2>Peringkat jumlah evidence risiko</h2><p>Bandingkan bersama denominator</p></div></div><div class="chart-wrap tall"><canvas id="chart-facility-rank"></canvas></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Peringkat proporsi evidence risiko</h2><p>Persentase dari semua episode di wilayah</p></div></div><div class="chart-wrap tall"><canvas id="chart-facility-rate"></canvas></div></article>
+          <article class="panel span-12"><div class="panel-title"><div><h2>Status evidence per lokasi</h2><p>Distribusi bertumpuk; klik lokasi melalui tabel untuk drill-down</p></div></div><div class="chart-wrap tall"><canvas id="chart-facility-status"></canvas></div></article>
+          <article class="panel span-12"><div class="panel-title"><div><h2>Heatmap faktor risiko</h2><p>Jumlah episode unik per lokasi dan faktor</p></div></div><div id="facility-heatmap" class="heatmap-wrap"></div></article>
+          <article class="panel span-12"><div class="panel-title"><div><h2>Ringkasan lokasi</h2><p>Klik baris untuk membuka BNBA tersaring</p></div></div><div id="facility-table" class="table-wrap"></div></article>
+        </div>
+      </section>
+
+      <section id="page-clinical" class="page">
+        <div class="section-heading"><div><h2>Profil risiko klinis</h2><p>Evidence pemeriksaan dan diagnosis tercatat ditampilkan terpisah.</p></div></div>
+        <div class="callout"><strong>Catatan interpretasi</strong><span>Evidence historis tidak berarti kondisi masih aktif. Frekuensi faktor tidak boleh dijumlahkan menjadi jumlah episode.</span></div>
+        <div class="chart-grid">
+          <article class="panel span-7"><div class="panel-title"><div><h2>Frekuensi faktor risiko</h2><p>Pernah tercatat dibanding evidence terbaru yang didukung</p></div></div><div class="chart-wrap tall"><canvas id="chart-clinical-factor"></canvas></div></article>
+          <article class="panel span-5"><div class="panel-title"><div><h2>Jumlah faktor per episode</h2><p>Distribusi episode unik</p></div></div><div class="chart-wrap"><canvas id="chart-factor-count"></canvas></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Kombinasi faktor</h2><p>15 kombinasi paling sering</p></div></div><div class="chart-wrap tall"><canvas id="chart-combination"></canvas></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Faktor menurut status kehamilan</h2><p>Episode unik; faktor dapat tumpang tindih</p></div></div><div class="chart-wrap tall"><canvas id="chart-clinical-monitoring"></canvas></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Faktor risiko menurut fasilitas</h2><p>Jumlah episode unik untuk faktor terbanyak</p></div></div><div id="clinical-facility-heatmap" class="heatmap-wrap"></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Diagnosis tercatat</h2><p>Dikelompokkan berdasarkan pemetaan V3; dapat bersifat historis</p></div></div><div class="chart-wrap tall"><canvas id="chart-diagnoses"></canvas></div></article>
+          <article class="panel span-12"><div class="panel-title"><div><h2>Ringkasan nilai pemeriksaan</h2><p>Distribusi ringkas dari nilai valid yang tersedia</p></div></div><div id="numeric-summary" class="numeric-grid"></div></article>
+        </div>
+      </section>
+
+      <section id="page-review" class="page">
+        <div class="section-heading"><div><h2>Review dan kualitas data</h2><p>Status petugas tidak mengubah evidence klinis V3.</p></div></div>
+        <div id="review-kpis" class="kpi-grid"></div>
+        <div class="chart-grid">
+          <article class="panel span-6"><div class="panel-title"><div><h2>Alasan review</h2><p>Satu episode dapat memiliki beberapa alasan</p></div></div><div class="chart-wrap tall"><canvas id="chart-review-reasons"></canvas></div></article>
+          <article class="panel span-6"><div class="panel-title"><div><h2>Antrean menurut fasilitas</h2><p>Jumlah dan proporsi terhadap denominator fasilitas</p></div></div><div class="chart-wrap tall"><canvas id="chart-review-facility"></canvas></div></article>
+          <article class="panel span-12"><div class="panel-title"><div><h2>Antrean review operasional</h2><p>Klik episode untuk melihat evidence dan mengisi review</p></div></div><div id="review-table" class="table-wrap"></div><div id="review-pagination" class="pagination"></div></article>
+        </div>
+      </section>
+
+      <section id="page-bnba" class="page">
+        <div class="section-heading"><div><h2>BNBA dan detail kehamilan</h2><p>Daftar berhalaman dari BigQuery; identitas disesuaikan dengan kewenangan.</p></div><button id="export-bnba" class="button secondary hidden">Ekspor CSV</button></div>
+        <article class="panel">
+          <div class="table-toolbar"><label class="search-box"><span>⌕</span><input id="bnba-search" type="search" placeholder="Cari nama ibu atau ID episode"></label><button id="bnba-search-button" class="button primary">Cari</button><span id="bnba-count" class="result-count"></span></div>
+          <div id="bnba-table" class="table-wrap"></div><div id="bnba-pagination" class="pagination"></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="detail-drawer" class="detail-drawer" aria-label="Detail episode" aria-hidden="true">
+    <div class="drawer-header"><div><span class="eyebrow">Detail kehamilan</span><h2 id="drawer-title">—</h2></div><button id="close-drawer" class="icon-button" aria-label="Tutup detail">×</button></div>
+    <div id="drawer-content" class="drawer-content"></div>
+  </aside>
+
+  <?!= include('Charts'); ?>
+  <?!= include('Tables'); ?>
+  <?!= include('DetailPanel'); ?>
+  <?!= include('App'); ?>
+</body>
+</html>

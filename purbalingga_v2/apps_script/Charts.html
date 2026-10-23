@@ -1,0 +1,80 @@
+<script>
+const UI_LABELS = {
+  'ADMIN':'Administrator','DINKES':'Dinas Kesehatan','PUSKESMAS':'Puskesmas','REVIEWER':'Petugas review',
+  'PENDING':'Menunggu','IN_REVIEW':'Sedang direview','VERIFIED':'Terverifikasi','NEEDS_SOURCE_CORRECTION':'Perlu koreksi sumber','RESOLVED':'Selesai',
+  'REACTIVE':'Reaktif','NON_REACTIVE':'Nonreaktif','NOT_RECORDED':'Belum tercatat','NOT_TESTED':'Tidak diperiksa','UNKNOWN':'Tidak diketahui',
+  '01_POTENTIAL_ONGOING':'Berpotensi masih hamil','02_RECENTLY_PAST_HPL':'Baru melewati HPL',
+  '03_LONG_OVERDUE_OUTCOME_MISSING':'Lama melewati HPL','04_HISTORICAL_OUTCOME':'Luaran historis',
+  '05_DATING_DATA_INCOMPLETE':'Penanggalan tidak lengkap','LATEST_SCREENING_RISK_EVIDENCE':'Evidence skrining terbaru',
+  'HISTORICAL_OR_UNRESOLVED_SCREENING_RISK':'Risiko historis/belum terselesaikan','RECORDED_SPECIFIC_DIAGNOSIS_ONLY':'Diagnosis spesifik tercatat saja',
+  'DIAGNOSIS_REVIEW_NO_SPECIFIC_EVIDENCE':'Diagnosis perlu review tanpa evidence spesifik','NOT_ASSESSABLE':'Belum dapat dinilai',
+  'INSUFFICIENT_ANC_EVIDENCE':'Evidence ANC belum memadai','NO_HIGH_RISK_DETECTED_IN_AVAILABLE_EVIDENCE':'Tidak terdeteksi pada evidence tersedia',
+  'ANEMIA':'Anemia','HYPERTENSION':'Hipertensi','KEK':'KEK','KEK_ANC':'KEK (ANC)','SHORT_STATURE':'Perawakan pendek',
+  'AGE_LT20':'Usia <20 tahun','AGE_GT35':'Usia >35 tahun','HIV_REACTIVE':'HIV reaktif',
+  'HEPATITIS_REPORTED_POSITIVE':'Hepatitis B dilaporkan positif','SYPHILIS_POSITIVE':'Sifilis positif',
+  'CRITICAL_SCREENING_SIGNAL_RECORDED':'Riwayat sinyal skrining kritis','LATEST_CLINICAL_EVIDENCE_CONFLICT':'Konflik evidence klinis terbaru',
+  'SPECIFIC_DIAGNOSIS_VERIFICATION':'Verifikasi diagnosis spesifik','SUSPECT_DIAGNOSIS_CODING':'Koding diagnosis mencurigakan',
+  'GENERIC_HIGH_RISK_SUPERVISION':'Supervisi risiko tinggi generik','DIAGNOSIS_TIMING_REVIEW':'Review waktu diagnosis',
+  'UNMAPPED_DIAGNOSIS_REVIEW':'Diagnosis belum terpetakan','ANC_DATA_GAP':'Kesenjangan data ANC'
+  ,'SPECIFIC_PREECLAMPSIA':'Preeklamsia/eklamsia spesifik','SPECIFIC_HYPERTENSION':'Diagnosis hipertensi spesifik',
+  'SPECIFIC_ANEMIA':'Diagnosis anemia spesifik','SPECIFIC_OBSTETRIC':'Diagnosis obstetri spesifik','OTHER_SPECIFIC':'Penyakit penyerta spesifik',
+  'PRESENTATION_REVIEW':'Review presentasi janin','TIMING_REVIEW':'Review waktu kejadian','OBSTETRIC_HISTORY':'Riwayat obstetri',
+  'GENERIC_SUPERVISION':'Supervisi risiko tinggi generik','SUSPECT_CODING':'Koding mencurigakan','UNMAPPED_REVIEW':'Belum terpetakan'
+};
+const PALETTE=['#147d78','#3976a8','#c9851b','#6c69a7','#5f8c5b','#b65e73','#758b9a','#8a6b4a','#42a69c','#7a98b3'];
+function labelFor(value){return UI_LABELS[value]||String(value||'Belum tercatat').replaceAll('_',' ')}
+function diagnosisLabelFor(value){const text=String(value||'').toUpperCase();if(/PRE-?ECLAMPSIA|ECLAMPSIA/.test(text))return 'Preeklamsia/eklamsia';if(/HYPERTENSION|HYPERTENSIVE/.test(text))return 'Diagnosis hipertensi';if(/ANA?EMIA/.test(text))return 'Diagnosis anemia';if(/PLACENTA PRAEVIA|PLACENTA PREVIA/.test(text))return 'Plasenta previa';if(/TWIN PREGNANCY/.test(text))return 'Kehamilan kembar';if(/OLIGOHYDRAMNIOS/.test(text))return 'Oligohidramnion';if(/POOR FETAL GROWTH/.test(text))return 'Pertumbuhan janin terhambat';if(/DIABETES/.test(text))return 'Diabetes';if(/MALNUTRITION/.test(text))return 'Malnutrisi';return labelFor(value)}
+function compactLabel(value,max){const text=labelFor(value);return text.length>(max||34)?text.slice(0,(max||34)-1)+'…':text}
+function formatNumber(value){return new Intl.NumberFormat('id-ID').format(Number(value||0))}
+function formatPercent(value){return new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(Number(value||0))}
+function destroyChart(id){if(window.matneoCharts&&window.matneoCharts[id]){window.matneoCharts[id].destroy();delete window.matneoCharts[id]}}
+function drawChart(id,config){window.matneoCharts=window.matneoCharts||{};destroyChart(id);const canvas=document.getElementById(id);if(!canvas||typeof Chart==='undefined')return;window.matneoCharts[id]=new Chart(canvas.getContext('2d'),config)}
+function baseOptions(horizontal,onClick){return {responsive:true,maintainAspectRatio:false,indexAxis:horizontal?'y':'x',interaction:{mode:'nearest',intersect:true},plugins:{legend:{position:'bottom',labels:{boxWidth:9,usePointStyle:true,font:{size:10}}},tooltip:{callbacks:{label:function(ctx){const suffix=ctx.dataset.percent?' ('+formatPercent(ctx.dataset.percent[ctx.dataIndex])+')':'';return ' '+ctx.dataset.label+': '+formatNumber(ctx.raw)+suffix}}}},scales:{x:{beginAtZero:true,grid:{color:'#edf1f3'},ticks:{font:{size:9}}},y:{grid:{display:false},ticks:{font:{size:9}}}},onClick:onClick||null}}
+function renderOverviewCharts(data){
+  const evidence=data.evidenceStatuses||[];
+  drawChart('chart-evidence',{type:'bar',data:{labels:evidence.map(x=>compactLabel(x.code,38)),datasets:[{label:'Episode',data:evidence.map(x=>x.episode_count),backgroundColor:PALETTE}]},options:baseOptions(true,function(_,els){if(els.length)drillToBnBa({integratedStatus:evidence[els[0].index].code})})});
+  const monitor=data.monitoringGroups||[];
+  drawChart('chart-monitoring',{type:'bar',data:{labels:monitor.map(x=>compactLabel(x.code,24)),datasets:[{label:'Evidence risiko',data:monitor.map(x=>x.risk_count),backgroundColor:'#147d78'},{label:'Review diperlukan',data:monitor.map(x=>x.review_count),backgroundColor:'#c9851b'}]},options:baseOptions(false,function(_,els){if(els.length)drillToBnBa({monitoringGroup:monitor[els[0].index].code})})});
+  const risks=data.riskFactors||[];
+  drawChart('chart-risk',{type:'bar',data:{labels:risks.map(x=>labelFor(x.factor_code)),datasets:[{label:'Episode unik',data:risks.map(x=>x.episode_count),backgroundColor:'#3976a8'}]},options:baseOptions(true,function(_,els){if(els.length)drillToBnBa({riskFactor:risks[els[0].index].factor_code})})});
+  const facilities=data.facilities||[];
+  drawChart('chart-facility',{type:'bar',data:{labels:facilities.map(x=>compactLabel(x.facility_name,28)),datasets:[{label:'Evidence risiko',data:facilities.map(x=>x.risk_count),percent:facilities.map(x=>x.risk_rate),backgroundColor:'#147d78'}]},options:baseOptions(true,function(_,els){if(els.length)drillToBnBa({facility:facilities[els[0].index].facility_name})})});
+  const q=data.dataQuality||{};const qRows=[['Review diperlukan',q.review_required],['Koding mencurigakan',q.suspect_coding],['Konflik evidence',q.evidence_conflict],['Tanpa ANC tertaut',q.no_linked_anc]];
+  drawChart('chart-quality',{type:'doughnut',data:{labels:qRows.map(x=>x[0]),datasets:[{label:'Episode',data:qRows.map(x=>x[1]),backgroundColor:['#c9851b','#b64b4b','#6c69a7','#758b9a'],borderWidth:0}]},options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'bottom',labels:{boxWidth:9,usePointStyle:true,font:{size:10}}}},onClick:function(_,els){if(!els.length)return;const filters=[{reviewState:'REQUIRED'},{qualityFlag:'SUSPECT_CODING'},{qualityFlag:'EVIDENCE_CONFLICT'},{ancAvailability:'MISSING'}];drillToBnBa(filters[els[0].index])}}});
+  const trend=(data.trend&&data.trend.rows)||[];document.getElementById('trend-caption').textContent=(data.trend&&data.trend.message)||'Agregat harian setelah refresh V3';
+  drawChart('chart-trend',{type:'line',data:{labels:trend.map(x=>x.snapshot_date),datasets:[{label:'Evidence risiko',data:trend.map(x=>x.high_risk_evidence_count),borderColor:'#147d78',backgroundColor:'rgba(20,125,120,.12)',fill:true,tension:.25},{label:'Review',data:trend.map(x=>x.review_required_count),borderColor:'#c9851b',tension:.25}]},options:baseOptions(false)});
+}
+function renderFacilityCharts(data){
+  const rows=(data.summary||[]).slice(0,20);
+  drawChart('chart-facility-rank',{type:'bar',data:{labels:rows.map(x=>compactLabel(x.location_name,28)),datasets:[{label:'Evidence risiko',data:rows.map(x=>x.high_risk_evidence),percent:rows.map(x=>x.risk_rate),backgroundColor:'#147d78'}]},options:baseOptions(true,function(_,els){if(els.length)drillLocation(data.level,rows[els[0].index].location_name)})});
+  const rates=rows.slice().sort((a,b)=>Number(b.risk_rate)-Number(a.risk_rate));
+  drawChart('chart-facility-rate',{type:'bar',data:{labels:rates.map(x=>compactLabel(x.location_name,28)),datasets:[{label:'Proporsi',data:rates.map(x=>Number(x.risk_rate||0)*100),backgroundColor:'#3976a8'}]},options:{...baseOptions(true,function(_,els){if(els.length)drillLocation(data.level,rates[els[0].index].location_name)}),plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+Number(c.raw).toLocaleString('id-ID',{maximumFractionDigits:1})+'%'}}}}});
+  const statuses=data.statuses||[],locations=[...new Set(statuses.map(x=>x.location_name))].slice(0,15),codes=[...new Set(statuses.map(x=>x.status_code))];
+  drawChart('chart-facility-status',{type:'bar',data:{labels:locations.map(x=>compactLabel(x,25)),datasets:codes.map((code,i)=>({label:labelFor(code),data:locations.map(loc=>{const row=statuses.find(x=>x.location_name===loc&&x.status_code===code);return row?row.episode_count:0}),backgroundColor:PALETTE[i%PALETTE.length]}))},options:{...baseOptions(false,function(_,els){if(!els.length)return;const override={integratedStatus:codes[els[0].datasetIndex]};override[data.level==='DESA'?'village':'facility']=locations[els[0].index];drillToBnBa(override)}),scales:{x:{stacked:true,ticks:{font:{size:8}}},y:{stacked:true,beginAtZero:true,grid:{color:'#edf1f3'},ticks:{font:{size:9}}}}}});
+  renderHeatmap(data.heatmap||[]);
+}
+function renderClinicalCharts(data){
+  const factors=data.factors||[];
+  drawChart('chart-clinical-factor',{type:'bar',data:{labels:factors.map(x=>labelFor(x.factor_code)),datasets:[{label:'Pernah tercatat',data:factors.map(x=>x.episode_count),backgroundColor:'#3976a8'},{label:'Evidence terbaru didukung',data:factors.map(x=>x.latest_count),backgroundColor:'#147d78'}]},options:baseOptions(true,function(_,els){if(els.length)drillToBnBa({riskFactor:factors[els[0].index].factor_code})})});
+  const dist=data.factorCountDistribution||[];
+  drawChart('chart-factor-count',{type:'bar',data:{labels:dist.map(x=>String(x.factor_count)),datasets:[{label:'Episode',data:dist.map(x=>x.episode_count),backgroundColor:'#6c69a7'}]},options:baseOptions(false)});
+  const combo=data.combinations||[];
+  drawChart('chart-combination',{type:'bar',data:{labels:combo.map(x=>compactLabel(x.combination,40)),datasets:[{label:'Episode',data:combo.map(x=>x.episode_count),backgroundColor:'#c9851b'}]},options:baseOptions(true)});
+  const by=data.byMonitoringGroup||[],groups=[...new Set(by.map(x=>x.monitoring_group))],top=[...new Set(by.map(x=>x.factor_code))].slice(0,6);
+  drawChart('chart-clinical-monitoring',{type:'bar',data:{labels:groups.map(x=>compactLabel(x,22)),datasets:top.map((f,i)=>({label:labelFor(f),data:groups.map(g=>{const r=by.find(x=>x.monitoring_group===g&&x.factor_code===f);return r?r.episode_count:0}),backgroundColor:PALETTE[i]}))},options:{...baseOptions(false),scales:{x:{stacked:true,ticks:{font:{size:8}}},y:{stacked:true,beginAtZero:true,grid:{color:'#edf1f3'},ticks:{font:{size:9}}}}}});
+  renderClinicalFacilityHeatmap(data.byFacility||[]);
+  const diagnoses=data.diagnoses||[];drawChart('chart-diagnoses',{type:'bar',data:{labels:diagnoses.map(x=>diagnosisLabelFor(x.diagnosis_name)),datasets:[{label:'Episode unik',data:diagnoses.map(x=>x.episode_count),backgroundColor:'#6c69a7'}]},options:baseOptions(true)});
+  renderNumericSummary(data.numericEvidence||[]);
+}
+function renderReviewCharts(data){
+  renderReviewKpis(data.kpis||{});
+  const reasons=data.reasons||[];drawChart('chart-review-reasons',{type:'bar',data:{labels:reasons.map(x=>labelFor(x.reason_code)),datasets:[{label:'Episode unik',data:reasons.map(x=>x.episode_count),backgroundColor:'#c9851b'}]},options:baseOptions(true)});
+  const facilities=(data.facilities||[]).slice(0,20);drawChart('chart-review-facility',{type:'bar',data:{labels:facilities.map(x=>compactLabel(x.facility_name,28)),datasets:[{label:'Antrean review',data:facilities.map(x=>x.review_count),percent:facilities.map(x=>x.review_rate),backgroundColor:'#6c69a7'}]},options:baseOptions(true,function(_,els){if(els.length)drillToBnBa({facility:facilities[els[0].index].facility_name,reviewState:'REQUIRED'})})});
+}
+function renderNumericSummary(rows){
+  const specs=[['min_hb','Hb minimum','g/dL'],['min_lila','LiLA minimum','cm'],['min_height','Tinggi badan minimum','cm'],['max_systolic','Sistolik maksimum','mmHg'],['max_diastolic','Diastolik maksimum','mmHg']];
+  document.getElementById('numeric-summary').innerHTML=specs.map(([key,label,unit])=>{const values=rows.map(r=>Number(r[key])).filter(Number.isFinite).sort((a,b)=>a-b);const median=values.length?values[Math.floor(values.length/2)]:null;return `<div class="numeric-card"><strong>${median===null?'—':median.toLocaleString('id-ID',{maximumFractionDigits:1})}</strong><span>Median ${escapeHtml(label)} · ${unit}<br>${formatNumber(values.length)} episode dengan nilai</span></div>`}).join('');
+}
+function renderHeatmap(rows){const container=document.getElementById('facility-heatmap');if(!rows.length){container.innerHTML=emptyState('Belum ada data heatmap');return}const locations=[...new Set(rows.map(x=>x.location_name))].slice(0,20),factors=[...new Set(rows.map(x=>x.factor_code))];const max=Math.max(...rows.map(x=>Number(x.episode_count||0)),1);container.innerHTML=`<table class="heatmap"><thead><tr><th>Lokasi</th>${factors.map(f=>`<th>${escapeHtml(labelFor(f))}</th>`).join('')}</tr></thead><tbody>${locations.map(loc=>`<tr><td>${escapeHtml(loc)}</td>${factors.map(f=>{const item=rows.find(x=>x.location_name===loc&&x.factor_code===f),n=item?Number(item.episode_count):0;return `<td style="--heat:${(.08+.82*n/max).toFixed(2)}" title="${escapeHtml(loc)} · ${escapeHtml(labelFor(f))}: ${formatNumber(n)}">${formatNumber(n)}</td>`}).join('')}</tr>`).join('')}</tbody></table>`}
+function renderClinicalFacilityHeatmap(rows){const container=document.getElementById('clinical-facility-heatmap');if(!rows.length){container.innerHTML=emptyState('Belum ada data faktor per fasilitas.');return}const transformed=rows.map(r=>({location_name:r.facility_name,factor_code:r.factor_code,episode_count:r.episode_count}));const locations=[...new Set(transformed.map(x=>x.location_name))].slice(0,15),factors=[...new Set(transformed.map(x=>x.factor_code))].slice(0,8),max=Math.max(...transformed.map(x=>Number(x.episode_count||0)),1);container.innerHTML=`<table class="heatmap"><thead><tr><th>Fasilitas</th>${factors.map(f=>`<th>${escapeHtml(labelFor(f))}</th>`).join('')}</tr></thead><tbody>${locations.map(loc=>`<tr><td>${escapeHtml(loc)}</td>${factors.map(f=>{const item=transformed.find(x=>x.location_name===loc&&x.factor_code===f),n=item?Number(item.episode_count):0;return `<td style="--heat:${(.08+.82*n/max).toFixed(2)}">${formatNumber(n)}</td>`}).join('')}</tr>`).join('')}</tbody></table>`}
+</script>
