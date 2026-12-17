@@ -12,6 +12,9 @@ function checkAccess_(token) {
     // Authentication failures are safe for the client and allow the UI to return to login.
     throw clientSafeError_(error && error.message ? error.message : 'Sesi tidak valid. Silakan masuk kembali.');
   }
+  if (user.role === ROLES.MATNEO_SCOPED) {
+    throw clientSafeError_('Akun ini hanya dapat mengakses dashboard MATNEO 2.0 sesuai cakupan izin.');
+  }
   return {
     user: user,
     scope: {

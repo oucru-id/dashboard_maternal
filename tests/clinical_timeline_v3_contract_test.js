@@ -4,7 +4,7 @@ const path = require('path');
 const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
-const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
+const read = (name) => fs.readFileSync(path.join(root, name), 'utf8').replace(/\r\n/g, '\n');
 const scriptsSource = read('Scripts.html')
   .replace(/^\s*<script>\s*/, '')
   .replace(/\s*<\/script>\s*$/, '');

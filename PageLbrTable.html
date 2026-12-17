@@ -1,0 +1,68 @@
+<section id="page-lbr-table" class="page lbr-page lbr-table-page">
+  <div class="page-heading clinical-heading">
+    <div>
+      <p class="eyebrow">KEHAMILAN RISIKO TINGGI · LOMBOK BARAT</p>
+      <h1>Tabel Sasaran Risiko Tinggi</h1>
+      <p class="muted">Satu baris mewakili satu episode kehamilan dalam cakupan izin pengguna.</p>
+    </div>
+  </div>
+
+  <div id="lbrTableMessage" aria-live="polite"></div>
+  <section class="card">
+    <div class="lbr-table-toolbar">
+      <label>Daftar
+        <select id="lbrTableQueue">
+          <option value="HIGH_RISK">Risiko tinggi</option>
+          <option value="CANDIDATE">Ibu Hamil Aktif</option>
+          <option value="HIGH_RISK_NO_ANC_28">Risiko tinggi dan ANC belum tercatat 28 hari</option>
+          <option value="NO_ANC_28">ANC belum tercatat 28 hari</option>
+          <option value="OVERDUE">Lewat HPL / verifikasi luaran</option>
+          <option value="HISTORY">Riwayat luaran tercatat</option>
+        </select>
+      </label>
+      <label>Cari nama ibu dalam cakupan izin
+        <input id="lbrTableSearch" type="search" maxlength="80" autocomplete="off" placeholder="Ketik nama ibu">
+      </label>
+      <div class="lbr-table-actions">
+        <button id="lbrTableRefresh" class="button button-secondary" type="button">Tampilkan</button>
+        <button id="lbrTableExport" class="button button-primary" type="button">Export Excel</button>
+      </div>
+    </div>
+    <p class="lbr-export-note">Ekspor mengikuti daftar, pencarian, dan cakupan akses yang sama. NIK tetap disamarkan.</p>
+  </section>
+
+  <section class="card">
+    <div class="lbr-list-heading">
+      <div><h2>Daftar per episode kehamilan</h2><p id="lbrTableCount" class="muted"></p></div>
+    </div>
+    <div id="lbrTableState" aria-live="polite"></div>
+    <div class="lbr-table-wrap">
+      <table class="lbr-patient-table">
+        <thead><tr>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="nama_ibu">Nama ibu</button></th>
+          <th><button id="lbrTableNikHeader" class="lbr-sort" type="button" data-lbr-sort="nik">NIK</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="tanggal_lahir">Tanggal lahir</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="usia_saat_hpht">Usia saat HPHT</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="puskesmas">Puskesmas</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="desa">Desa</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="bidan">Bidan aktif</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="hpht">HPHT</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="hpl">HPL</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="last_anc_date">ANC terakhir tercatat</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="monitoring_group">Status pemantauan</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="risk_factors">Faktor risiko tercatat</button></th>
+          <th><button class="lbr-sort" type="button" data-lbr-sort="risk_snapshot_date">Snapshot</button></th>
+          <th>Aksi</th>
+        </tr></thead>
+        <tbody id="lbrTableBody"></tbody>
+      </table>
+    </div>
+    <div class="lbr-pager">
+      <button id="lbrTablePrev" class="button button-secondary" type="button">Sebelumnya</button>
+      <span id="lbrTablePageNumber"></span>
+      <button id="lbrTableNext" class="button button-secondary" type="button">Berikutnya</button>
+    </div>
+  </section>
+
+  <p class="lbr-data-note">Status dan faktor risiko merupakan hasil skrining dari catatan yang tersedia, bukan diagnosis definitif. “ANC belum tercatat” tidak berarti layanan tidak dilakukan.</p>
+</section>

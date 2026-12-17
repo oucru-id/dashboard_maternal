@@ -12,17 +12,35 @@
     timeline: [],
     loadingCount: 0
   };
+  let MatneoAccessState = null;
 
   document.addEventListener('DOMContentLoaded', initializeApp);
   const loginFormElement = document.getElementById('loginForm');
   const passwordFormElement = document.getElementById('passwordForm');
   const userFormElement = document.getElementById('userForm');
+  const matneoAccessFormElement = document.getElementById('matneoAccessForm');
   const patientSearchFormElement = document.getElementById('patientSearchForm');
   const passwordDialogElement = document.getElementById('passwordDialog');
   const menuButtonElement = document.getElementById('menuButton');
   if (loginFormElement) loginFormElement.addEventListener('submit', handleLogin);
   if (passwordFormElement) passwordFormElement.addEventListener('submit', handlePasswordChange);
   if (userFormElement) userFormElement.addEventListener('submit', handleUserSave);
+  if (matneoAccessFormElement) matneoAccessFormElement.addEventListener('submit', handleMatneoAccessSave);
+  const matneoAccessRole = document.getElementById('matneoAccessRole');
+  const matneoAccessFacility = document.getElementById('matneoAccessFacility');
+  if (matneoAccessRole) matneoAccessRole.addEventListener('change', renderMatneoAccessScope);
+  if (matneoAccessFacility) matneoAccessFacility.addEventListener('change', renderMatneoBidanAssignments);
+  const closeMatneoAccess = document.getElementById('closeMatneoAccess');
+  const cancelMatneoAccess = document.getElementById('cancelMatneoAccess');
+  if (closeMatneoAccess) closeMatneoAccess.addEventListener('click', closeMatneoAccessDialog);
+  if (cancelMatneoAccess) cancelMatneoAccess.addEventListener('click', closeMatneoAccessDialog);
+  const openMatneoAccess = document.getElementById('openMatneoAccessButton');
+  if (openMatneoAccess) openMatneoAccess.addEventListener('click', function() {
+    const email = document.getElementById('editingEmail').value;
+    const user = AppState.users.find(function(item) { return item.email === email; });
+    closeUserDialog();
+    if (user) openMatneoAccessDialog(user);
+  });
   if (patientSearchFormElement) patientSearchFormElement.addEventListener('submit', handlePatientSearch);
   if (passwordDialogElement) {
     passwordDialogElement.addEventListener('cancel', function(event) {
@@ -131,7 +149,10 @@
 
     setElementVisible(appShell, true);
     setElementVisible(loginPage, false);
-    navigateTo('home');
+    if (user.role !== 'matneo_scoped') navigateTo('home');
+    document.querySelectorAll('.nav-link[data-page="home"], .nav-link[data-page="high-risk"], .nav-link[data-page="risk-analytics"]')
+      .forEach(function(link) { link.hidden = user.role === 'matneo_scoped'; });
+    if (typeof prepareLbrAccess === 'function') prepareLbrAccess();
   }
 
   function showLogin() {
@@ -165,10 +186,15 @@
     AppState.timeline = [];
     if (typeof resetHighRiskState === 'function') resetHighRiskState();
     if (typeof resetRiskAnalyticsState === 'function') resetRiskAnalyticsState();
+    if (typeof resetLbrState === 'function') resetLbrState();
   }
 
   function navigateTo(page) {
     if (page === 'admin' && (!AppState.user || !AppState.user.isAdmin)) return;
+    if (AppState.user && AppState.user.role === 'matneo_scoped' &&
+        page !== 'lbr' && page !== 'lbr-table') return;
+    if ((page === 'lbr' || page === 'lbr-table') &&
+        (typeof LbrState === 'undefined' || !LbrState.access)) return;
     const targetIds = page === 'home' ? ['page-home', 'page-main'] : ['page-' + page];
     let targetFound = false;
     document.querySelectorAll('.page').forEach(function(element) {
@@ -189,6 +215,8 @@
     if (page === 'admin') loadUsers();
     if (page === 'high-risk' && typeof initializeHighRiskPage === 'function') initializeHighRiskPage();
     if (page === 'risk-analytics' && typeof initializeRiskAnalyticsPage === 'function') initializeRiskAnalyticsPage();
+    if (page === 'lbr' && typeof initializeLbrPage === 'function') initializeLbrPage();
+    if (page === 'lbr-table' && typeof initializeLbrTablePage === 'function') initializeLbrTablePage();
   }
 
   function openPasswordDialog(forced) {
@@ -1757,7 +1785,11 @@
     const edit = actionButton('Edit', function() { openUserDialog(user); });
     const reset = actionButton('Setel ulang kata sandi', function() { promptResetPassword(user.email); });
     const remove = actionButton('Hapus', function() { confirmDeleteUser(user.email); }, 'danger-link');
-    cell.append(edit, reset, remove);
+    cell.appendChild(edit);
+    if (user.role === 'matneo_scoped') {
+      cell.appendChild(actionButton('Izin MATNEO', function() { openMatneoAccessDialog(user); }));
+    }
+    cell.append(reset, remove);
     return cell;
   }
 
@@ -1774,7 +1806,7 @@
     const editing = !!user;
     const requiredIds = [
       'userDialog', 'editingEmail', 'userEmail', 'userName', 'userRole',
-      'userActive', 'temporaryPassword', 'temporaryPasswordGroup'
+      'userActive', 'temporaryPassword', 'temporaryPasswordGroup', 'openMatneoAccessButton'
     ];
     const missingIds = requiredIds.filter(function(id) {
       return !document.getElementById(id);
@@ -1794,6 +1826,8 @@
     document.getElementById('userEmail').disabled = editing;
     document.getElementById('userName').value = editing ? user.nama : '';
     document.getElementById('userRole').value = editing ? user.role : 'user';
+    document.getElementById('openMatneoAccessButton').hidden =
+      !editing || user.role !== 'matneo_scoped';
     document.getElementById('userActive').checked = editing ? user.is_active : true;
     setOptionalFieldValue('userPuskesmas', editing ? (user.puskesmas || '') : '');
     setOptionalFieldValue('userKecamatan', editing ? (user.kecamatan || '') : '');
@@ -1843,6 +1877,9 @@
       id_user: getOptionalFieldValue('userIdUser') || null,
       temporaryPassword: document.getElementById('temporaryPassword').value
     };
+    const previousUser = AppState.users.find(function(user) { return user.email === editingEmail; });
+    const openMatneoAfterSave = data.role === 'matneo_scoped' && data.isActive &&
+      (!editingEmail || !previousUser || previousUser.role !== 'matneo_scoped');
     setLoading(true, 'Menyimpan pengguna...');
     try {
       if (editingEmail) {
@@ -1852,11 +1889,166 @@
       }
       closeUserDialog();
       await loadUsers();
-      showMessage('adminMessage', 'Data pengguna berhasil disimpan.', 'success');
+      showMessage('adminMessage', openMatneoAfterSave ?
+        'Akun login tersimpan. Lengkapi izin dan penugasan pemantauan risiko kehamilan.' :
+        'Data pengguna berhasil disimpan.', 'success');
+      if (openMatneoAfterSave) {
+        const created = AppState.users.find(function(user) {
+          return user.email === data.email.toLowerCase();
+        });
+        if (created) openMatneoAccessDialog(created);
+      }
     } catch (error) {
       handleProtectedError(error, 'userFormMessage');
     } finally {
       setLoading(false);
+    }
+  }
+
+  function matneoSetOptions(id, values, placeholder) {
+    const select = document.getElementById(id);
+    select.replaceChildren();
+    const initial = document.createElement('option');
+    initial.value = '';
+    initial.textContent = placeholder;
+    select.appendChild(initial);
+    values.forEach(function(value) {
+      const option = document.createElement('option');
+      option.value = value.value;
+      option.textContent = value.label;
+      select.appendChild(option);
+    });
+  }
+
+  async function openMatneoAccessDialog(user) {
+    const dialog = document.getElementById('matneoAccessDialog');
+    if (!dialog) {
+      showMessage('adminMessage', 'Form izin MATNEO belum tersedia pada versi aplikasi ini.', 'error');
+      return;
+    }
+    MatneoAccessState = null;
+    document.getElementById('matneoAccessUser').textContent = user.nama + ' · ' + user.email;
+    document.getElementById('saveMatneoAccess').disabled = true;
+    showMessage('matneoAccessMessage', 'Memuat izin dan pilihan penugasan…', '');
+    dialog.showModal();
+    try {
+      const data = await callServer('getMatneoAccessAdmin', AppState.token, user.email);
+      if (!dialog.open) return;
+      MatneoAccessState = data;
+      const activeScopes = data.activeScopes || [];
+      const registry = data.registry;
+      const locked = !!registry;
+      if ((registry && activeScopes.length !== 1) ||
+          (!registry && activeScopes.length) || activeScopes.length > 1) {
+        showMessage('matneoAccessMessage',
+          'Registry atau scope akun perlu ditelaah. Form ini tidak mengubah penugasan lama yang tidak tunggal.', 'error');
+        return;
+      }
+      const role = document.getElementById('matneoAccessRole');
+      role.value = registry ? registry.role : '';
+      role.disabled = locked;
+      document.getElementById('matneoAccessActive').checked = data.loginActive &&
+        (registry ? registry.isActive : true);
+      document.getElementById('matneoAccessActive').disabled = !data.loginActive;
+      document.getElementById('matneoFullNik').checked = registry ? registry.canViewFullNik : false;
+      document.getElementById('matneoScopeLockedNote').hidden = !locked;
+      document.getElementById('matneoVerifiedRow').hidden = locked && registry.isActive;
+      document.getElementById('matneoScopeVerified').checked = locked && registry.isActive;
+      matneoSetOptions('matneoAccessFacility', (data.facilities || []).map(function(value) {
+        return { value: value, label: value };
+      }), 'Pilih Puskesmas');
+      let currentFacility = '';
+      if (locked) {
+        const scope = activeScopes[0];
+        if (scope.scope_type === 'PUSKESMAS') currentFacility = scope.scope_id;
+        else {
+          try { currentFacility = JSON.parse(scope.scope_id).puskesmas || ''; }
+          catch (error) { currentFacility = ''; }
+        }
+        if (!(data.facilities || []).includes(currentFacility)) {
+          const option = document.createElement('option');
+          option.value = currentFacility;
+          option.textContent = currentFacility || 'Scope belum valid';
+          document.getElementById('matneoAccessFacility').appendChild(option);
+        }
+      }
+      document.getElementById('matneoAccessFacility').value = currentFacility;
+      document.getElementById('matneoAccessFacility').disabled = locked;
+      document.getElementById('matneoBidanAssignment').disabled = locked;
+      renderMatneoAccessScope();
+      if (locked && registry.role === 'bidan') {
+        document.getElementById('matneoBidanAssignment').value = scopeIdToAssignmentValue(activeScopes[0].scope_id);
+        document.getElementById('matneoBidanAssignment').disabled = true;
+      }
+      document.getElementById('saveMatneoAccess').disabled = false;
+      showMessage('matneoAccessMessage', '', '');
+    } catch (error) {
+      showMessage('matneoAccessMessage', error.message || 'Izin MATNEO belum dapat dimuat.', 'error');
+    }
+  }
+
+  function scopeIdToAssignmentValue(scopeId) {
+    try {
+      const value = JSON.parse(scopeId);
+      return JSON.stringify({ puskesmas: value.puskesmas, desa: value.desa,
+        namaBidan: value.nama_bidan });
+    } catch (error) { return ''; }
+  }
+
+  function renderMatneoAccessScope() {
+    const role = document.getElementById('matneoAccessRole').value;
+    const bidan = role === 'bidan';
+    document.getElementById('matneoBidanAssignmentGroup').hidden = !bidan;
+    document.getElementById('matneoBidanAssignment').required = bidan;
+    if (bidan) renderMatneoBidanAssignments();
+  }
+
+  function renderMatneoBidanAssignments() {
+    const state = MatneoAccessState;
+    if (!state) return;
+    const facility = document.getElementById('matneoAccessFacility').value;
+    matneoSetOptions('matneoBidanAssignment', (state.assignments || [])
+      .filter(function(item) { return item.puskesmas === facility; })
+      .map(function(item) {
+        return { value: JSON.stringify({ puskesmas: item.puskesmas, desa: item.desa,
+          namaBidan: item.nama_bidan }), label: item.desa + ' / ' + item.nama_bidan };
+      }), 'Pilih desa dan bidan');
+  }
+
+  function closeMatneoAccessDialog() {
+    const dialog = document.getElementById('matneoAccessDialog');
+    if (dialog && dialog.open) dialog.close();
+    MatneoAccessState = null;
+  }
+
+  async function handleMatneoAccessSave(event) {
+    event.preventDefault();
+    if (!MatneoAccessState) return;
+    const role = document.getElementById('matneoAccessRole').value;
+    const facility = document.getElementById('matneoAccessFacility').value;
+    let assignment = null;
+    if (role === 'bidan') {
+      try { assignment = JSON.parse(document.getElementById('matneoBidanAssignment').value); }
+      catch (error) { assignment = null; }
+    }
+    const settings = {
+      role: role, puskesmas: facility,
+      desa: assignment && assignment.desa,
+      namaBidan: assignment && assignment.namaBidan,
+      isActive: document.getElementById('matneoAccessActive').checked,
+      canViewFullNik: document.getElementById('matneoFullNik').checked,
+      verified: document.getElementById('matneoScopeVerified').checked
+    };
+    const save = document.getElementById('saveMatneoAccess');
+    save.disabled = true;
+    try {
+      await callServer('saveMatneoAccessAdmin', AppState.token, MatneoAccessState.email, settings);
+      closeMatneoAccessDialog();
+      showMessage('adminMessage', 'Izin pemantauan risiko kehamilan tersimpan. Pengguna perlu memuat ulang aplikasi.', 'success');
+    } catch (error) {
+      showMessage('matneoAccessMessage', error.message || 'Izin belum tersimpan.', 'error');
+    } finally {
+      save.disabled = false;
     }
   }
 
@@ -1905,7 +2097,8 @@
   }
 
   function roleLabel(role) {
-    return role === 'admin' ? 'Administrator' : 'Pengguna';
+    return role === 'admin' ? 'Administrator' :
+      role === 'matneo_scoped' ? 'Risiko kehamilan · terbatas' : 'Pengguna';
   }
 
   function togglePassword(inputId, button) {

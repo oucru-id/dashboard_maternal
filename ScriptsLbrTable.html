@@ -1,0 +1,189 @@
+<script>
+  const LbrTableState = { initialized: false, page: 1, pageSize: 50, requestId: 0,
+    sortKey: 'risk_snapshot_date', sortDirection: 'desc' };
+
+  document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('lbrTableRefresh').addEventListener('click', function() {
+      LbrTableState.page = 1; lbrLoadTable();
+    });
+    document.getElementById('lbrTableQueue').addEventListener('change', function() {
+      LbrTableState.page = 1; lbrLoadTable();
+    });
+    document.getElementById('lbrTableSearch').addEventListener('input', function() {
+      clearTimeout(LbrTableState.searchTimer);
+      LbrTableState.searchTimer = setTimeout(function() { LbrTableState.page = 1; lbrLoadTable(); }, 350);
+    });
+    document.getElementById('lbrTablePrev').addEventListener('click', function() {
+      if (LbrTableState.page > 1) { LbrTableState.page -= 1; lbrLoadTable(); }
+    });
+    document.getElementById('lbrTableNext').addEventListener('click', function() {
+      LbrTableState.page += 1; lbrLoadTable();
+    });
+    document.getElementById('lbrTableExport').addEventListener('click', lbrExportTableExcel);
+    document.querySelectorAll('[data-lbr-sort]').forEach(function(button) {
+      button.addEventListener('click', function() { lbrChangeTableSort(button.dataset.lbrSort); });
+    });
+  });
+
+  function resetLbrTableState() {
+    LbrTableState.initialized = false;
+    LbrTableState.page = 1;
+    LbrTableState.sortKey = 'risk_snapshot_date';
+    LbrTableState.sortDirection = 'desc';
+    LbrTableState.requestId += 1;
+    const body = document.getElementById('lbrTableBody');
+    if (body) body.replaceChildren();
+  }
+
+  function initializeLbrTablePage() {
+    if (!LbrState.access || !LbrState.access.canViewBnba) {
+      lbrTableMessage('Akses tabel sasaran belum diizinkan.', 'error');
+      return;
+    }
+    LbrTableState.initialized = true;
+    lbrLoadTable();
+  }
+
+  function lbrTableFilters() {
+    return {
+      scopeBasis: LbrState.access.canViewCounty ? 'candidate' : 'responsibility',
+      queue: document.getElementById('lbrTableQueue').value
+    };
+  }
+
+  async function lbrLoadTable() {
+    if (!LbrState.access || !LbrState.access.canViewBnba) return;
+    const requestId = ++LbrTableState.requestId;
+    const body = document.getElementById('lbrTableBody');
+    body.replaceChildren();
+    document.getElementById('lbrTableState').textContent = 'Memuat tabel…';
+    try {
+      const data = await callServer('getLbrBnba', AppState.token, lbrTableFilters(),
+        LbrTableState.page, LbrTableState.pageSize,
+        document.getElementById('lbrTableSearch').value.trim(),
+        LbrTableState.sortKey, LbrTableState.sortDirection);
+      if (requestId !== LbrTableState.requestId) return;
+      lbrRenderTable(data);
+    } catch (error) {
+      if (requestId !== LbrTableState.requestId) return;
+      document.getElementById('lbrTableState').textContent = error.message || 'Tabel belum tersedia.';
+      document.getElementById('lbrTableCount').textContent = '';
+    }
+  }
+
+  function lbrRenderTable(data) {
+    const body = document.getElementById('lbrTableBody');
+    body.replaceChildren();
+    document.getElementById('lbrTableState').textContent = data.total ? '' : 'Tidak ada sasaran dengan kriteria ini.';
+    document.getElementById('lbrTableCount').textContent = formatNumber(data.total) + ' episode dalam cakupan dan filter ini';
+    document.getElementById('lbrTableNikHeader').firstChild.nodeValue = data.nikMasked ? 'NIK (disamarkan)' : 'NIK';
+    lbrRenderSortState();
+    (data.rows || []).forEach(function(row) {
+      const tr = document.createElement('tr');
+      [row.nama_ibu || 'Belum tersedia', row.nik_display || 'Belum tersedia',
+        lbrDateLabel(row.tanggal_lahir_ibu), lbrTableMaternalAgeLabel(row.usia_ibu_saat_hpht),
+        row.operational_puskesmas || row.puskesmas_penanggung_jawab || 'Belum terpetakan',
+        row.operational_desa || row.desa_penanggung_jawab || 'Belum terpetakan',
+        lbrTableBidanLabel(row), lbrDateLabel(row.hpht), lbrDateLabel(row.hpl),
+        lbrDateLabel(row.last_anc_date), lbrStatusLabel(row.monitoring_group),
+        (row.latest_supported_risk_factors || []).map(lbrFactorLabel).join(', ') || 'Belum tersedia',
+        lbrDateLabel(row.risk_snapshot_date)].forEach(function(value) {
+          const td = document.createElement('td'); td.textContent = value; tr.appendChild(td);
+        });
+      const action = document.createElement('td');
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'button button-secondary'; button.textContent = 'Detail';
+      button.addEventListener('click', function() { lbrOpenDetail(row.pregnancy_episode_id); });
+      action.appendChild(button); tr.appendChild(action); body.appendChild(tr);
+    });
+    document.getElementById('lbrTablePageNumber').textContent = 'Halaman ' + data.page;
+    document.getElementById('lbrTablePrev').disabled = data.page <= 1;
+    document.getElementById('lbrTableNext').disabled = data.page * data.pageSize >= data.total;
+  }
+
+  function lbrChangeTableSort(key) {
+    if (LbrTableState.sortKey === key) {
+      LbrTableState.sortDirection = LbrTableState.sortDirection === 'asc' ? 'desc' : 'asc';
+    } else {
+      LbrTableState.sortKey = key;
+      LbrTableState.sortDirection = 'asc';
+    }
+    LbrTableState.page = 1;
+    lbrLoadTable();
+  }
+
+  function lbrTableMaternalAgeLabel(years) {
+    if (years === null || typeof years === 'undefined' || years === '') return 'Belum tersedia';
+    const value = Number(years);
+    if (!Number.isFinite(value) || value < 10 || value > 70) return 'Perlu verifikasi';
+    return Math.floor(value) + ' tahun';
+  }
+
+  function lbrTableBidanLabel(row) {
+    const names = Array.isArray(row && row.operational_bidan_names) ?
+      row.operational_bidan_names.filter(Boolean) : [];
+    return names.join(' / ') || (row && row.nama_bidan_penanggung_jawab) || 'Belum tersedia';
+  }
+
+  function lbrRenderSortState() {
+    document.querySelectorAll('[data-lbr-sort]').forEach(function(button) {
+      const active = button.dataset.lbrSort === LbrTableState.sortKey;
+      if (active) button.dataset.direction = LbrTableState.sortDirection;
+      else delete button.dataset.direction;
+      button.closest('th').setAttribute('aria-sort', active ?
+        (LbrTableState.sortDirection === 'asc' ? 'ascending' : 'descending') : 'none');
+    });
+  }
+
+  async function lbrExportTableExcel() {
+    const button = document.getElementById('lbrTableExport');
+    button.disabled = true; button.textContent = 'Menyiapkan…';
+    lbrTableMessage('', 'info');
+    try {
+      const data = await callServer('getLbrBnbaExport', AppState.token, lbrTableFilters(),
+        document.getElementById('lbrTableSearch').value.trim(),
+        LbrTableState.sortKey, LbrTableState.sortDirection);
+      const columns = [
+        ['Nama ibu', 'nama_ibu'], [data.nikMasked ? 'NIK (disamarkan)' : 'NIK', 'nik_display'],
+        ['Tanggal lahir', 'tanggal_lahir_ibu'], ['Usia ibu saat HPHT (tahun)', 'usia_ibu_saat_hpht'],
+        ['Puskesmas', 'operational_puskesmas'],
+        ['Desa', 'operational_desa'], ['Bidan aktif', 'operational_bidan_names'],
+        ['HPHT', 'hpht'], ['HPL', 'hpl'], ['ANC terakhir tercatat', 'last_anc_date'],
+        ['Status pemantauan', 'monitoring_group'], ['Faktor risiko tercatat', 'latest_supported_risk_factors'],
+        ['Tanggal snapshot', 'risk_snapshot_date']
+      ];
+      const xmlEscape = function(value) { return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+      const cell = function(value) { return '<Cell><Data ss:Type="String">' + xmlEscape(value) + '</Data></Cell>'; };
+      let rows = '<Row>' + columns.map(function(item) { return cell(item[0]); }).join('') + '</Row>';
+      (data.rows || []).forEach(function(row) {
+        rows += '<Row>' + columns.map(function(item) {
+          let value = row[item[1]];
+          if (item[1] === 'monitoring_group') value = lbrStatusLabel(value);
+          if (item[1] === 'latest_supported_risk_factors') value = (value || []).map(lbrFactorLabel).join(', ');
+          if (item[1] === 'operational_bidan_names') value = (value || []).join(' / ');
+          return cell(value);
+        }).join('') + '</Row>';
+      });
+      const workbook = '<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ' +
+        'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Risiko Tinggi"><Table>' +
+        rows + '</Table></Worksheet></Workbook>';
+      const blob = new Blob(['\ufeff', workbook], { type: 'application/vnd.ms-excel' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a'); link.href = url;
+      link.download = 'tabel-risiko-tinggi-' + new Date().toISOString().slice(0, 10) + '.xls';
+      document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+      lbrTableMessage(formatNumber(data.rows.length) + ' baris berhasil diekspor.', 'success');
+    } catch (error) {
+      lbrTableMessage(error.message || 'Ekspor Excel gagal disiapkan.', 'error');
+    } finally {
+      button.disabled = false; button.textContent = 'Export Excel';
+    }
+  }
+
+  function lbrTableMessage(text, type) {
+    const root = document.getElementById('lbrTableMessage');
+    if (!text) { root.replaceChildren(); return; }
+    showMessage('lbrTableMessage', text, type || 'info');
+  }
+</script>

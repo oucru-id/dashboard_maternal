@@ -1,0 +1,138 @@
+<section id="page-lbr" class="page lbr-page">
+  <div class="page-heading clinical-heading">
+    <div>
+      <p class="eyebrow">KEHAMILAN RISIKO TINGGI · LOMBOK BARAT</p>
+      <h1>Pemantauan Risiko Kehamilan</h1>
+      <p class="muted">Indikasi berdasarkan data yang tercatat. Satu sasaran dihitung sebagai satu episode kehamilan.</p>
+      <p id="lbrFreshness" class="lbr-freshness" aria-live="polite">Data penilaian sedang dimuat…</p>
+    </div>
+  </div>
+
+  <div id="lbrMessage" aria-live="polite"></div>
+  <div id="lbrViews" class="lbr-view-tabs" role="group" aria-label="Tampilan wilayah">
+    <button id="lbrCountyTab" class="button button-secondary" type="button">Kabupaten</button>
+    <button id="lbrFacilityTab" class="button button-secondary" type="button">Puskesmas</button>
+    <button id="lbrBidanTab" class="button button-secondary" type="button">Bidan desa</button>
+  </div>
+
+  <div class="card lbr-filters">
+    <div>
+      <p class="eyebrow">Cakupan data</p>
+      <h2 id="lbrViewTitle">Ringkasan Kabupaten</h2>
+      <p id="lbrScopeNote" class="muted"></p>
+    </div>
+    <div class="lbr-filter-grid">
+      <label>Puskesmas
+        <select id="lbrPuskesmas"><option value="">Semua Puskesmas</option></select>
+      </label>
+      <label id="lbrDesaLabel">Desa
+        <select id="lbrDesa"><option value="">Semua Desa</option></select>
+      </label>
+      <label>Status pemantauan
+        <select id="lbrMonitoringGroup">
+          <option value="">Semua status</option>
+          <option value="01_KANDIDAT_AKTIF_SEBELUM_HPL">Ibu Hamil Aktif</option>
+          <option value="02_LEWAT_HPL_1_14">Lewat HPL 1–14 hari</option>
+          <option value="03_LEWAT_HPL_15_84">Lewat HPL 15–84 hari</option>
+          <option value="04_LEWAT_HPL_GT84">Lewat HPL &gt;84 hari</option>
+          <option value="05_RIWAYAT_LUARAN_TERCATAT">Riwayat luaran tercatat</option>
+          <option value="06_INDIKASI_SUDAH_MELAHIRKAN">Indikasi sudah melahirkan</option>
+          <option value="07_REVIEW_LUARAN">Perlu telaah luaran</option>
+        </select>
+      </label>
+      <label>Status risiko
+        <select id="lbrRisk">
+          <option value="">Semua status</option>
+          <option value="LATEST_HIGH_RISK">Terindikasi risiko tinggi (bukti terbaru)</option>
+          <option value="CRITICAL_HISTORY">Riwayat sinyal kritis</option>
+        </select>
+      </label>
+      <label>Faktor risiko tercatat
+        <select id="lbrFactor"><option value="">Semua faktor</option></select>
+      </label>
+    </div>
+    <p class="lbr-filter-help">Tanggal snapshot hanya informasi. “ANC belum tercatat” berarti tidak ditemukan catatan ANC baru, bukan berarti layanan tidak dilakukan.</p>
+  </div>
+
+  <div id="lbrStats" class="lbr-stats" aria-live="polite"></div>
+
+  <div id="lbrVisualRow" class="lbr-columns lbr-visual-row">
+    <section class="card">
+      <h2 id="lbrChartTitle">Kandidat terindikasi risiko tinggi per Puskesmas</h2>
+      <p class="muted">Jumlah episode berdasarkan wilayah pada filter saat ini.</p>
+      <div id="lbrAreaChart" class="lbr-bar-chart"></div>
+    </section>
+    <section class="card">
+      <h2>Status pemantauan</h2>
+      <p class="muted">Kelompok status saling terpisah pada snapshot yang sama.</p>
+      <div id="lbrStatusChart" class="lbr-status-chart"></div>
+    </section>
+  </div>
+
+  <div class="lbr-columns">
+    <section class="card">
+      <h2>Prioritas verifikasi</h2>
+      <p class="muted">Daftar dapat tumpang tindih; jumlahnya tidak dijumlahkan.</p>
+      <div id="lbrPriorities" class="lbr-priorities"></div>
+    </section>
+    <section class="card">
+      <h2 id="lbrAreaHeading">Wilayah yang perlu perhatian</h2>
+      <p id="lbrAreaBasis" class="muted"></p>
+      <div id="lbrAreas" class="lbr-area-list lbr-table-wrap"></div>
+    </section>
+  </div>
+
+  <div class="lbr-columns">
+    <section class="card">
+      <h2>Faktor risiko yang tercatat</h2>
+      <p class="muted">Faktor dengan bukti terbaru pada kandidat kehamilan dalam cakupan wilayah dan filter lain. Satu episode dapat memiliki lebih dari satu faktor. Klik faktor untuk memfilter.</p>
+      <div class="lbr-factor-legend" aria-hidden="true"><span><i class="lbr-factor-key lbr-factor-key-episodes"></i>Episode dengan faktor</span><span><i class="lbr-factor-key lbr-factor-key-mothers"></i>Ibu unik</span></div>
+      <p class="lbr-factor-note">Ibu unik dihitung dari NIK 16 digit yang tercatat. Episode tanpa NIK tersebut tetap masuk hitungan episode, tetapi tidak masuk hitungan ibu unik.</p>
+      <div id="lbrFactors" class="lbr-factor-chart"></div>
+    </section>
+    <section class="card">
+      <h2>Verifikasi penanggung jawab</h2>
+      <p class="muted">Atribusi valid dibandingkan dengan seluruh episode dalam filter yang sama.</p>
+      <div id="lbrMapping"></div>
+    </section>
+  </div>
+
+  <section id="lbrBnbaSection" class="card lbr-bnba" hidden>
+    <div class="lbr-list-heading">
+      <div>
+        <h2 id="lbrListTitle">Daftar sasaran (BNBA)</h2>
+        <p id="lbrListCount" class="muted"></p>
+      </div>
+      <button id="lbrCloseList" class="button button-secondary" type="button">Tutup daftar</button>
+    </div>
+    <div id="lbrQuickTabs" class="lbr-quick-tabs" role="group" aria-label="Daftar sasaran">
+      <button type="button" data-lbr-queue="CANDIDATE">Ibu Hamil Aktif</button>
+      <button type="button" data-lbr-queue="HIGH_RISK">Risiko tinggi</button>
+      <button type="button" data-lbr-queue="NO_ANC_28">ANC belum tercatat 28 hari</button>
+      <button type="button" data-lbr-queue="OVERDUE">Lewat HPL / verifikasi luaran</button>
+      <button type="button" data-lbr-queue="HISTORY">Riwayat kehamilan</button>
+    </div>
+    <label class="lbr-search-label">Cari nama ibu dalam cakupan izin
+      <input id="lbrSearch" type="search" maxlength="80" autocomplete="off" placeholder="Ketik nama ibu">
+    </label>
+    <div id="lbrListState" aria-live="polite"></div>
+    <div id="lbrBnbaCards" class="lbr-bnba-cards"></div>
+    <div class="lbr-pager">
+      <button id="lbrPrev" class="button button-secondary" type="button">Sebelumnya</button>
+      <span id="lbrPageNumber"></span>
+      <button id="lbrNext" class="button button-secondary" type="button">Berikutnya</button>
+    </div>
+  </section>
+
+  <p class="lbr-data-note">Data dinilai pada snapshot materialisasi terbaru. “Ibu Hamil Aktif” berarti belum ada luaran tercatat dan belum melewati HPL pada tanggal snapshot; kondisi saat ini perlu dikonfirmasi. Status dan faktor risiko merupakan hasil skrining dari catatan yang tersedia, bukan diagnosis definitif.</p>
+</section>
+
+<dialog id="lbrDetailDialog" class="dialog lbr-detail-dialog">
+  <div class="lbr-detail-content">
+    <div class="lbr-list-heading">
+      <div><p class="eyebrow">Detail episode berizin</p><h2 id="lbrDetailTitle">Detail sasaran</h2></div>
+      <button id="lbrCloseDetail" class="button button-secondary" type="button">Tutup</button>
+    </div>
+    <div id="lbrDetailBody"></div>
+  </div>
+</dialog>
