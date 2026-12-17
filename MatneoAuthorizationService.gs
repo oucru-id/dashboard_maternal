@@ -123,11 +123,35 @@ function matneoRolePermissions_(role) {
     ]);
   }
   if (role === MATNEO_V2_ROLES.PUSKESMAS) return common.slice();
+  if (role === MATNEO_V2_ROLES.BIDAN) return [
+    MATNEO_PERMISSIONS_.VIEW_DASHBOARD,
+    MATNEO_PERMISSIONS_.VIEW_EPISODE,
+    MATNEO_PERMISSIONS_.VIEW_HIGH_RISK
+  ];
   return [];
 }
 
-function requireMatneoActor_(permission) {
-  const email = getMatneoActiveEmail_();
+function requireMatneoActor_(permission, options) {
+  return requireMatneoRegisteredActor_(getMatneoActiveEmail_(), permission, options);
+}
+
+/** The LBR web app uses its existing password session as the user identity. */
+function requireMatneoSessionActor_(token, permission, options) {
+  const signedIn = requireSession_(token);
+  const email = normalizeEmail_(signedIn.email);
+  if (!email) {
+    throw matneoClientError_('Identitas login aplikasi tidak tersedia.', 'SESSION_IDENTITY_UNVERIFIED');
+  }
+  if (getMatneoAllowedDomains_().indexOf(email.split('@')[1] || '') === -1) {
+    throw matneoClientError_('Domain akun login tidak diizinkan untuk MATNEO 2.0.', 'DOMAIN_DENIED');
+  }
+  return {
+    signedIn: signedIn,
+    actor: requireMatneoRegisteredActor_(email, permission, options)
+  };
+}
+
+function requireMatneoRegisteredActor_(email, permission, options) {
   const user = getMatneoUserByEmail_(email);
   if (!user || user.is_active !== true) {
     throw matneoClientError_('Akun tidak terdaftar atau tidak aktif.', 'ACCOUNT_DENIED');
@@ -143,7 +167,8 @@ function requireMatneoActor_(permission) {
     throw matneoClientError_('Akun tidak memiliki izin untuk operasi ini.', 'PERMISSION_DENIED');
   }
   const scopes = getMatneoUserScopes_(email);
-  if (role === MATNEO_V2_ROLES.PUSKESMAS && MATNEO_V2_CONFIG.SECURITY.PUSKESMAS_SCOPE_ENABLED !== true) {
+  if (role === MATNEO_V2_ROLES.PUSKESMAS && MATNEO_V2_CONFIG.SECURITY.PUSKESMAS_SCOPE_ENABLED !== true &&
+      !(options && options.allowLbrPuskesmas === true)) {
     throw matneoClientError_(
       'Akses Puskesmas belum diaktifkan karena mapping wilayah terverifikasi belum tersedia.',
       'VERIFIED_SCOPE_MODEL_REQUIRED'

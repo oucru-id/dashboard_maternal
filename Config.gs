@@ -29,7 +29,8 @@ const CONFIG = Object.freeze({
 
 const ROLES = Object.freeze({
   ADMIN: 'admin',
-  USER: 'user'
+  USER: 'user',
+  MATNEO_SCOPED: 'matneo_scoped'
 });
 
 /**
@@ -39,16 +40,22 @@ const ROLES = Object.freeze({
  */
 const MATNEO_V2_CONFIG = Object.freeze({
   APP_TITLE: 'MATNEO 2.0 Maternal',
-  APP_VERSION: '2026.10.20-backend-foundation',
+  APP_VERSION: '2026.11.02-lbr-operational-v1',
   PROJECT_ID: 'spheres-lombok-barat',
   DATASET_ID: 'matneo_matching',
   TABLES: Object.freeze({
     PREGNANCY_COHORT: 't_pregnancy_cohort_all_sources',
     ANC_ENCOUNTERS: 't_anc_encounter_all_sources',
+    SIGIZI_ANC_FACILITY_DISPLAY: 'v_sigizi_anc_facility_display',
     ANC_HISTORY: 'v_anc_pregnancy_history',
     ANC_SUMMARY: 'v_anc_pregnancy_summary',
     ANC_APP_VIEW: 'v_anc_anchor_with_history',
-    HIGH_RISK: 't_pregnancy_high_risk_bnba'
+    HIGH_RISK: 't_pregnancy_high_risk_bnba',
+    HIGH_RISK_DASHBOARD: 'v_high_risk_maternal_bnba_dashboard',
+    BIDAN_SUMMARY: 'v_high_risk_maternal_bidan_summary'
+  }),
+  REFERENCE_TABLES: Object.freeze({
+    BIDAN_ROSTER: Object.freeze({ datasetId: 'raw_data', tableId: 'list_bidan_desa_dws_hp' })
   }),
   SECURITY: Object.freeze({
     DATASET_ID: 'matneo_app_security',
@@ -65,6 +72,8 @@ const MATNEO_V2_CONFIG = Object.freeze({
   MAX_RESULT_ROWS: 5000,
   QUERY_TIMEOUT_MS: 30000,
   MAXIMUM_BYTES_BILLED: '5368709120',
+  HIGH_RISK_FRESH_DAYS: 1,
+  HIGH_RISK_WARN_DAYS: 3,
   BQ_LOCATION: '',
   TIME_ZONE: 'Asia/Makassar'
 });
@@ -73,6 +82,7 @@ const MATNEO_V2_ROLES = Object.freeze({
   ADMIN: 'admin',
   KABUPATEN: 'kabupaten',
   PUSKESMAS: 'puskesmas',
+  BIDAN: 'bidan',
   REVIEWER: 'reviewer'
 });
 
@@ -98,6 +108,12 @@ function getMatneoTablePath_(tableName) {
   const tableId = MATNEO_V2_CONFIG.TABLES[tableName];
   if (!tableId) throw new Error('MATNEO 2.0 table tidak dikenal: ' + tableName);
   return '`' + MATNEO_V2_CONFIG.PROJECT_ID + '.' + MATNEO_V2_CONFIG.DATASET_ID + '.' + tableId + '`';
+}
+
+function getMatneoReferenceTablePath_(tableName) {
+  const reference = MATNEO_V2_CONFIG.REFERENCE_TABLES[tableName];
+  if (!reference) throw new Error('MATNEO reference table tidak dikenal: ' + tableName);
+  return '`' + MATNEO_V2_CONFIG.PROJECT_ID + '.' + reference.datasetId + '.' + reference.tableId + '`';
 }
 
 function getMatneoSecurityTablePath_(tableName) {

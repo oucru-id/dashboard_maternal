@@ -84,7 +84,9 @@ function validateUserInput_(data, isNew) {
   if (!data) throw new Error('Data pengguna tidak ditemukan.');
   if (isNew && !validateEmail_(data.email)) throw new Error('Format email tidak valid.');
   const role = String(data.role || '').toLowerCase();
-  if ([ROLES.ADMIN, ROLES.USER].indexOf(role) === -1) throw new Error('Peran tidak valid.');
+  if ([ROLES.ADMIN, ROLES.USER, ROLES.MATNEO_SCOPED].indexOf(role) === -1) {
+    throw new Error('Peran tidak valid.');
+  }
   if (!String(data.nama || '').trim()) throw new Error('Nama wajib diisi.');
 }
 
@@ -123,7 +125,14 @@ function updateUser(token, email, data) {
   if (targetEmail === normalizeEmail_(admin.email) && (data.isActive === false || data.role !== ROLES.ADMIN)) {
     throw new Error('Admin tidak dapat menonaktifkan atau menurunkan peran akunnya sendiri.');
   }
-  if (!getUserRecordByEmail_(targetEmail, false)) throw new Error('Pengguna tidak ditemukan.');
+  const existing = getUserRecordByEmail_(targetEmail, false);
+  if (!existing) throw new Error('Pengguna tidak ditemukan.');
+  if (existing.role === ROLES.MATNEO_SCOPED && data.role !== ROLES.MATNEO_SCOPED) {
+    const registry = getMatneoUserByEmail_(targetEmail);
+    if (registry && registry.is_active === true) {
+      throw new Error('Nonaktifkan izin MATNEO 2.0 sebelum mengubah peran akun login ini.');
+    }
+  }
   runQuery_([
     'UPDATE ' + getUsersTablePath_(),
     'SET nama = @nama, role = @role, is_active = @is_active,',
@@ -147,6 +156,13 @@ function deleteUser(token, email) {
   const admin = requireAdminSession_(token);
   const targetEmail = normalizeEmail_(email);
   if (targetEmail === normalizeEmail_(admin.email)) throw new Error('Admin tidak dapat menghapus akunnya sendiri.');
+  const target = getUserRecordByEmail_(targetEmail, false);
+  if (target && target.role === ROLES.MATNEO_SCOPED) {
+    const registry = getMatneoUserByEmail_(targetEmail);
+    if (registry && registry.is_active === true) {
+      throw new Error('Nonaktifkan izin MATNEO 2.0 sebelum menghapus akun login ini.');
+    }
+  }
   runQuery_('DELETE FROM ' + getUsersTablePath_() + ' WHERE LOWER(email) = LOWER(@email)', [
     toBQParam_('email', 'STRING', targetEmail)
   ]);

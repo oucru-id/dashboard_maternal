@@ -196,6 +196,23 @@ context.queryObjects_ = (sql) => {
 };
 assert.throws(() => context.getMatneoBootstrap(), /akun ganda/);
 
+context.queryObjects_ = (sql) => {
+  if (sql.includes('matneo_app_security.users')) return [authorizedUser];
+  if (sql.includes('matneo_app_security.user_scopes')) return [];
+  return [];
+};
+context.requireSession_ = (token) => {
+  if (token !== 'valid-token') throw Error('Sesi tidak valid.');
+  return { email: 'reviewer@example.org', role: 'admin' };
+};
+context.Session.getActiveUser = () => { throw Error('Google identity must not be read for LBR'); };
+const sessionAccess = context.requireMatneoSessionActor_('valid-token', 'VIEW_DASHBOARD', {});
+assert.strictEqual(sessionAccess.signedIn.email, 'reviewer@example.org');
+assert.strictEqual(sessionAccess.actor.email, 'reviewer@example.org');
+assert.throws(() => context.requireMatneoSessionActor_('bad-token', 'VIEW_DASHBOARD', {}), /Sesi tidak valid/);
+context.requireSession_ = () => ({ email: 'reviewer@outside.org', role: 'admin' });
+assert.throws(() => context.requireMatneoSessionActor_('valid-token', 'VIEW_DASHBOARD', {}), /Domain akun login/);
+
 assert(capturedQueries.length >= 20);
 capturedQueries.forEach((sql) => {
   assert(!sql.includes('continuum_of_care_matneo'));

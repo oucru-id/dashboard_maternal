@@ -25,6 +25,12 @@
     <button class="nav-link" type="button" data-page="high-risk" onclick="navigateTo('high-risk')">
       <span aria-hidden="true">&#9888;</span><span>Kehamilan risiko tinggi</span>
     </button>
+    <button id="lbrNav" class="nav-link" type="button" data-page="lbr" onclick="navigateTo('lbr')" hidden>
+      <span aria-hidden="true">&#9776;</span><span>Pemantauan risiko kehamilan</span>
+    </button>
+    <button id="lbrTableNav" class="nav-link nav-link-sub" type="button" data-page="lbr-table" onclick="navigateTo('lbr-table')" hidden>
+      <span aria-hidden="true">&#9638;</span><span>Tabel risiko tinggi</span>
+    </button>
     <button class="nav-link" type="button" data-page="risk-analytics" onclick="navigateTo('risk-analytics')">
       <span aria-hidden="true">&#9638;</span><span>Analitik risiko kehamilan</span>
     </button>
@@ -37,7 +43,7 @@
     <button class="nav-link" type="button" onclick="handleLogout()">Keluar</button>
   </div>
   <div class="sidebar-note">
-    <strong>MATNEO</strong>
-    <span>Telusuri pasien atau pantau kehamilan aktif berdasarkan evidence terkini.</span>
+    <strong>Kehamilan risiko tinggi</strong>
+    <span>Pantau sasaran berisiko dan prioritas tindak lanjut berdasarkan data yang tercatat.</span>
   </div>
 </aside>

@@ -4,6 +4,11 @@
 > berdampingan. UI dan deployment lama belum dialihkan. Jangan deploy branch ini
 > sebelum schema live, IAM, identity, dan mapping wilayah melewati gate di bawah.
 
+Dashboard operasional Lombok Barat untuk MATNEO 2.0 kini tersedia pada branch
+`feat/high-risk-lbr-dashboard`. Implementasi dan gate aksesnya dijelaskan dalam
+[`docs/LBR_HIGH_RISK_DASHBOARD.md`](docs/LBR_HIGH_RISK_DASHBOARD.md). Branch ini
+belum disinkronkan ke Apps Script atau diuji dengan BigQuery live.
+
 Google Apps Script web app untuk menelusuri riwayat klinis maternal dengan alur:
 
 ```text
@@ -178,6 +183,18 @@ menolak akses jika identitas kosong, domain tidak diizinkan, user tidak aktif,
 role tidak valid, permission tidak tersedia, atau scope wilayah tidak dapat
 dibuktikan. Tidak ada password baru pada jalur MATNEO 2.0.
 
+Halaman operasional LBR memakai sesi password aplikasi yang sudah ada sebagai
+identitas pengguna, lalu memeriksa email itu di registry MATNEO 2.0 dan
+membatasi BNBA di server. Akun Google yang membuka Apps Script tidak harus
+memiliki email yang sama dengan login aplikasi. Endpoint V2 lain tetap memakai
+identitas Workspace sampai diintegrasikan secara terpisah.
+
+Admin mengatur akses LBR melalui **Kelola pengguna → Izin MATNEO** setelah akun
+login `matneo_scoped` dibuat. Pilihan Puskesmas/Bidan berasal dari read model
+penugasan; izin NIK lengkap dan alamat merupakan satu flag registry yang sama.
+Form lama "Cakupan fasilitas" tidak mengatur scope LBR. Perubahan registry
+belum dinyatakan live sampai diuji pada deployment development dan BigQuery.
+
 Script Property wajib sebelum pengujian development:
 
 - `MATNEO_ALLOWED_DOMAINS`: daftar domain yang diizinkan, dipisahkan koma dan
@@ -190,7 +207,7 @@ Registry authorization dirancang di dataset terpisah:
 
 DDL sumber tersedia pada `SQL_CreateMatneoSecurityTables.sql`, tetapi tidak boleh
 dijalankan sebelum dataset location, IAM, dan pemilik data disetujui. Role V2:
-`admin`, `kabupaten`, `puskesmas`, dan `reviewer`. Permission NIK lengkap,
+`admin`, `kabupaten`, `puskesmas`, `bidan`, dan `reviewer`. Permission NIK lengkap,
 clinical detail, dan cross-region disimpan terpisah dari role.
 
 Role `puskesmas` sengaja fail-closed melalui

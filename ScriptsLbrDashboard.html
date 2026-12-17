@@ -1,0 +1,1195 @@
+<script>
+  const LbrState = {
+    access: null, view: null, overview: null, queue: null,
+    page: 1, pageSize: 20, listOpen: false, requestId: 0
+  };
+
+  document.addEventListener('DOMContentLoaded', function() {
+    ['lbrDesa', 'lbrMonitoringGroup', 'lbrRisk'].forEach(function(id) {
+      document.getElementById(id).addEventListener('change', lbrFiltersChanged);
+    });
+    document.getElementById('lbrFactor').addEventListener('change', function() {
+      lbrSelectFactor(this.value);
+    });
+    document.getElementById('lbrPuskesmas').addEventListener('change', function() {
+      const selected = document.getElementById('lbrPuskesmas').value;
+      const desaOptions = LbrState.view === 'bidan' ?
+        LbrState.access.bidanAssignments.filter(function(item) {
+          return !selected || item.puskesmas === selected;
+        }).map(function(item) { return item.desa; }) : [];
+      lbrSetSelectOptions('lbrDesa', desaOptions, 'Semua desa berizin');
+      lbrFiltersChanged();
+    });
+    document.getElementById('lbrCountyTab').addEventListener('click', function() { lbrSetView('county'); });
+    document.getElementById('lbrFacilityTab').addEventListener('click', function() { lbrSetView('facility'); });
+    document.getElementById('lbrBidanTab').addEventListener('click', function() { lbrSetView('bidan'); });
+    document.getElementById('lbrCloseList').addEventListener('click', function() {
+      LbrState.listOpen = false;
+      document.getElementById('lbrBnbaSection').hidden = true;
+    });
+    document.querySelectorAll('[data-lbr-queue]').forEach(function(button) {
+      button.addEventListener('click', function() { lbrOpenQueue(button.dataset.lbrQueue); });
+    });
+    document.getElementById('lbrSearch').addEventListener('input', function() {
+      clearTimeout(LbrState.searchTimer);
+      LbrState.searchTimer = setTimeout(function() {
+        LbrState.page = 1;
+        if (LbrState.listOpen) lbrLoadList();
+      }, 350);
+    });
+    document.getElementById('lbrPrev').addEventListener('click', function() {
+      if (LbrState.page > 1) { LbrState.page -= 1; lbrLoadList(); }
+    });
+    document.getElementById('lbrNext').addEventListener('click', function() {
+      LbrState.page += 1;
+      lbrLoadList();
+    });
+    document.getElementById('lbrCloseDetail').addEventListener('click', function() {
+      document.getElementById('lbrDetailDialog').close();
+    });
+  });
+
+  async function prepareLbrAccess() {
+    const nav = document.getElementById('lbrNav');
+    const tableNav = document.getElementById('lbrTableNav');
+    if (nav) nav.hidden = true;
+    if (tableNav) tableNav.hidden = true;
+    LbrState.access = null;
+    try {
+      const access = await callServer('getLbrDashboardBootstrap', AppState.token);
+      if (!AppState.token || !AppState.user || AppState.user.email.toLowerCase() !==
+          String(access.email || AppState.user.email).toLowerCase()) return;
+      LbrState.access = access;
+      if (nav) nav.hidden = false;
+      if (tableNav && access.canViewBnba) tableNav.hidden = false;
+      if ((access.bidanSummary || []).some(function(row) { return row.summaryUnavailable; })) {
+        lbrMessage('Ringkasan roster bidan belum tersedia untuk satu atau lebih wilayah izin.', 'warning');
+      }
+      if (AppState.user.role === 'matneo_scoped') navigateTo('lbr');
+    } catch (error) {
+      // The V2 registry is deliberately independent of the legacy login.
+      if (AppState.user && AppState.user.role === 'matneo_scoped') {
+        document.getElementById('page-lbr').classList.add('active');
+        lbrMessage(error.message || 'Akses wilayah belum terverifikasi.', 'error');
+      } else if (AppState.user && AppState.user.isAdmin) {
+        showMessage('globalMessage',
+          'Pemantauan risiko kehamilan belum dapat dibuka: ' +
+          (error.message || 'Akses belum terverifikasi.'), 'warning');
+      }
+    }
+  }
+
+  function resetLbrState() {
+    LbrState.access = null;
+    LbrState.view = null;
+    LbrState.overview = null;
+    LbrState.listOpen = false;
+    LbrState.requestId += 1;
+    const nav = document.getElementById('lbrNav');
+    const tableNav = document.getElementById('lbrTableNav');
+    if (nav) nav.hidden = true;
+    if (tableNav) tableNav.hidden = true;
+    if (typeof resetLbrTableState === 'function') resetLbrTableState();
+    const detail = document.getElementById('lbrDetailDialog');
+    if (detail && detail.open) detail.close();
+    document.getElementById('lbrBnbaCards').replaceChildren();
+  }
+
+  function initializeLbrPage() {
+    if (!LbrState.access) {
+      lbrMessage('Akses pemantauan risiko kehamilan belum terverifikasi.', 'error');
+      return;
+    }
+    if (!LbrState.view) {
+      lbrSetView(LbrState.access.canViewCounty ? 'county' :
+        LbrState.access.role === 'bidan' ? 'bidan' : 'facility');
+    } else {
+      lbrLoadOverview();
+    }
+  }
+
+  function lbrSetView(view) {
+    const access = LbrState.access;
+    if (!access || (view === 'county' && !access.canViewCounty) ||
+        (view === 'bidan' && access.role !== 'bidan') ||
+        (view === 'facility' && access.role === 'bidan')) return;
+    LbrState.view = view;
+    document.getElementById('lbrVisualRow').hidden = view === 'bidan';
+    LbrState.queue = null;
+    LbrState.page = 1;
+    LbrState.listOpen = false;
+    document.getElementById('lbrBnbaSection').hidden = true;
+    document.getElementById('lbrCountyTab').hidden = !access.canViewCounty;
+    document.getElementById('lbrFacilityTab').hidden = access.role === 'bidan';
+    document.getElementById('lbrBidanTab').hidden = access.role !== 'bidan';
+    ['county', 'facility', 'bidan'].forEach(function(key) {
+      document.getElementById('lbr' + (key === 'county' ? 'County' : key === 'facility' ? 'Facility' : 'Bidan') + 'Tab')
+        .classList.toggle('lbr-tab-active', view === key);
+    });
+    const titles = { county: 'Ringkasan Kabupaten', facility: 'Operasional Puskesmas',
+      bidan: 'Daftar Sasaran Bidan Desa' };
+    document.getElementById('lbrViewTitle').textContent = view === 'bidan' ?
+      titles[view] + ' — ' + access.displayName : titles[view];
+    document.getElementById('lbrAreaHeading').textContent = view === 'county' ?
+      'Puskesmas yang perlu perhatian' : view === 'facility' ? 'Desa yang perlu perhatian' :
+      'Wilayah tanggung jawab';
+    document.getElementById('lbrDesaLabel').hidden = view === 'county';
+    const options = view === 'county' ? access.puskesmasOptions :
+      view === 'facility' ? access.officialPuskesmasOptions :
+      access.bidanAssignments.map(function(item) { return item.puskesmas; });
+    lbrSetSelectOptions('lbrPuskesmas', options, view === 'county' ? 'Semua Puskesmas kandidat' :
+      view === 'facility' && access.canViewCounty ? 'Pilih Puskesmas' : 'Semua Puskesmas berizin');
+    const desaOptions = view === 'bidan' ? access.bidanAssignments.map(function(item) { return item.desa; }) : [];
+    lbrSetSelectOptions('lbrDesa', desaOptions, 'Semua desa berizin');
+    document.getElementById('lbrMonitoringGroup').value = '';
+    document.getElementById('lbrRisk').value = '';
+    document.getElementById('lbrFactor').value = '';
+    lbrSetFactorOptions([]);
+    if (view === 'facility' && options.length === 1) document.getElementById('lbrPuskesmas').value = options[0];
+    document.getElementById('lbrScopeNote').textContent = view === 'county' ?
+      'Kelompok Puskesmas kandidat berasal dari label sumber; kasus belum terpetakan tetap dihitung.' :
+      view === 'facility' ? 'Pilih satu Puskesmas. Desa dengan penanggung jawab definitif atau beberapa bidan aktif ditampilkan pada tingkat Puskesmas.' :
+      'Hanya episode dengan atribusi bidan dan desa definitif yang ditampilkan.';
+    lbrLoadOverview();
+    if (access.canViewBnba && (view === 'bidan' || view === 'facility') &&
+        !(view === 'facility' && access.canViewCounty && !document.getElementById('lbrPuskesmas').value)) {
+      lbrOpenQueue(view === 'bidan' ? 'CANDIDATE' : 'HIGH_RISK_NO_ANC_28', false);
+    }
+  }
+
+  function lbrSetSelectOptions(id, values, firstLabel) {
+    const select = document.getElementById(id);
+    select.replaceChildren();
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = firstLabel;
+    select.appendChild(first);
+    Array.from(new Set((values || []).filter(Boolean))).sort().forEach(function(value) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      select.appendChild(option);
+    });
+  }
+
+  function lbrFilters() {
+    return {
+      scopeBasis: LbrState.view === 'county' ? 'candidate' : 'responsibility',
+      puskesmas: document.getElementById('lbrPuskesmas').value || null,
+      desa: LbrState.view === 'county' ? null : document.getElementById('lbrDesa').value || null,
+      monitoringGroup: document.getElementById('lbrMonitoringGroup').value || null,
+      risk: document.getElementById('lbrRisk').value || null,
+      factor: document.getElementById('lbrFactor').value || null
+    };
+  }
+
+  function lbrFiltersChanged(loadList) {
+    LbrState.page = 1;
+    if (LbrState.view === 'facility' && LbrState.access.canViewCounty &&
+        !document.getElementById('lbrPuskesmas').value) {
+      LbrState.listOpen = false;
+      document.getElementById('lbrBnbaSection').hidden = true;
+    }
+    lbrLoadOverview();
+    if (LbrState.listOpen && loadList !== false) lbrLoadList();
+  }
+
+  function lbrSelectFactor(code) {
+    document.getElementById('lbrFactor').value = code || '';
+    lbrFiltersChanged(false);
+    const canOpen = LbrState.access && LbrState.access.canViewBnba &&
+      !(LbrState.view === 'facility' && LbrState.access.canViewCounty &&
+        !document.getElementById('lbrPuskesmas').value);
+    if (code && canOpen) lbrOpenQueue('CANDIDATE');
+    else if (LbrState.listOpen) lbrLoadList();
+  }
+
+  function lbrSetFactorOptions(rows) {
+    const select = document.getElementById('lbrFactor');
+    const selected = select.value;
+    select.replaceChildren();
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = 'Semua faktor';
+    select.appendChild(first);
+    (rows || []).forEach(function(row) {
+      const option = document.createElement('option');
+      option.value = row.factor_code;
+      option.textContent = lbrFactorLabel(row.factor_code);
+      select.appendChild(option);
+    });
+    if (selected && !(rows || []).some(function(row) { return row.factor_code === selected; })) {
+      const option = document.createElement('option');
+      option.value = selected;
+      option.textContent = lbrFactorLabel(selected) + ' (tidak ada dalam cakupan ini)';
+      select.appendChild(option);
+    }
+    select.value = selected || '';
+  }
+
+  function lbrMessage(message, kind) {
+    const node = document.getElementById('lbrMessage');
+    node.replaceChildren();
+    if (!message) return;
+    const p = document.createElement('p');
+    p.className = 'alert ' + (kind || 'info');
+    p.textContent = message;
+    node.appendChild(p);
+  }
+
+  async function lbrLoadOverview() {
+    const requestId = ++LbrState.requestId;
+    lbrMessage('', '');
+    if (LbrState.view === 'facility' && LbrState.access.canViewCounty &&
+        !document.getElementById('lbrPuskesmas').value) {
+      LbrState.overview = null;
+      lbrClearOverview('Pilih satu Puskesmas untuk melihat indikator operasional.');
+      return;
+    }
+    document.getElementById('lbrStats').textContent = 'Memuat indikator…';
+    try {
+      const data = await callServer('getLbrDashboardOverview', AppState.token, lbrFilters());
+      if (requestId !== LbrState.requestId) return;
+      LbrState.overview = data;
+      lbrRenderOverview(data);
+    } catch (error) {
+      if (requestId !== LbrState.requestId) return;
+      LbrState.overview = null;
+      lbrClearOverview('Data belum tersedia.');
+      lbrMessage(error.message || 'Gagal memuat ringkasan.', 'error');
+    }
+  }
+
+  function lbrClearOverview(message) {
+    document.getElementById('lbrStats').textContent = message;
+    ['lbrAreaChart', 'lbrStatusChart', 'lbrPriorities', 'lbrAreas', 'lbrFactors', 'lbrMapping']
+      .forEach(function(id) { document.getElementById(id).replaceChildren(); });
+  }
+
+  function lbrRenderOverview(data) {
+    const summary = data.summary;
+    if (!summary) {
+      document.getElementById('lbrStats').textContent = 'Data belum tersedia.';
+      return;
+    }
+    const freshness = data.freshness || {};
+    const snapshot = summary.snapshot_date ? formatDate(summary.snapshot_date) : 'Belum tersedia';
+    const freshnessText = { TERKINI: 'Terkini', PERLU_PERHATIAN: 'Perlu perhatian',
+      TERLAMBAT: 'Terlambat', BELUM_TERSEDIA: 'Belum tersedia' }[freshness.status] || 'Belum tersedia';
+    const assessed = summary.assessed_at_wita ?
+      new Date(summary.assessed_at_wita).toLocaleString('id-ID', {
+        timeZone: 'Asia/Makassar', dateStyle: 'medium', timeStyle: 'short'
+      }) + ' WITA' : snapshot + ' (WITA)';
+    document.getElementById('lbrFreshness').textContent =
+      'Data dinilai terakhir: ' + assessed + ' · Kesegaran: ' + freshnessText;
+    if (freshness.status === 'TERLAMBAT' || freshness.status === 'PERLU_PERHATIAN') {
+      lbrMessage('Snapshot melewati ambang kesegaran. Kondisi klinis mungkin telah berubah.', 'warning');
+    }
+    if ((LbrState.access.bidanSummary || []).some(function(row) { return row.summaryUnavailable; })) {
+      lbrMessage('Ringkasan roster bidan belum tersedia untuk satu atau lebih wilayah izin.', 'warning');
+    }
+    if (data.snapshotInconsistent) {
+      lbrMessage('Ringkasan dan wilayah belum konsisten. Data mungkin sedang diperbarui; muat ulang setelah refresh selesai.', 'warning');
+    }
+    const stats = [
+      ['Ibu Hamil Aktif', summary.kandidat_kehamilan, 'CANDIDATE',
+        'Berdasarkan catatan pada tanggal snapshot: belum ada luaran tercatat dan belum melewati HPL.'],
+      ['Kandidat terindikasi risiko tinggi', summary.kandidat_risiko_tinggi, 'HIGH_RISK',
+        'Bukti risiko terbaru yang tercatat; bukan diagnosis.'],
+      ['Lewat HPL, luaran belum tercatat', summary.lewat_hpl_belum_ada_luaran, 'OVERDUE',
+        'Perlu verifikasi luaran; tidak otomatis berarti masih hamil.'],
+      ['ANC belum tercatat 28 hari', summary.anc_belum_tercatat_28hari, 'NO_ANC_28',
+        'Pada kandidat, tidak ditemukan catatan ANC baru dalam 28 hari.'],
+      LbrState.view === 'bidan' ?
+        ['Bukti terbaru perlu ditelaah', summary.bukti_perlu_telaah, 'DATA_REVIEW',
+          'Bukti risiko terbaru berbeda antar sumber.'] :
+        ['Perlu verifikasi wilayah/bidan', summary.perlu_verifikasi_bidan, 'MAPPING_REVIEW',
+          'Dari ' + formatNumber(summary.total_episode_riwayat) + ' episode dalam filter ini.']
+    ];
+    const container = document.getElementById('lbrStats');
+    container.replaceChildren();
+    stats.forEach(function(item, index) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'lbr-stat lbr-stat-' + index;
+      button.disabled = !LbrState.access.canViewBnba;
+      const icon = document.createElement('span');
+      icon.className = 'lbr-stat-icon';
+      icon.textContent = ['◉', '!', '⌛', '＋', '⌖'][index];
+      const label = document.createElement('span');
+      label.className = 'lbr-stat-label';
+      label.textContent = item[0];
+      const value = document.createElement('strong');
+      value.textContent = formatNumber(item[1]);
+      const help = document.createElement('small');
+      help.textContent = item[3];
+      button.append(icon, label, value, help);
+      button.addEventListener('click', function() { lbrOpenQueue(item[2]); });
+      container.appendChild(button);
+    });
+    const priorities = [
+      ['Risiko tinggi dan ANC belum tercatat 28 hari', summary.risiko_tinggi_tanpa_anc_28hari, 'HIGH_RISK_NO_ANC_28'],
+      ['Lewat HPL, luaran belum tercatat', summary.lewat_hpl_belum_ada_luaran, 'OVERDUE'],
+      ['Riwayat sinyal kritis', summary.riwayat_sinyal_kritis, 'CRITICAL_HISTORY'],
+      LbrState.view === 'bidan' ?
+        ['Bukti terbaru perlu ditelaah', summary.bukti_perlu_telaah, 'DATA_REVIEW'] :
+        ['Penanggung jawab perlu verifikasi', summary.perlu_verifikasi_bidan, 'MAPPING_REVIEW']
+    ];
+    lbrRenderPriorityList(priorities);
+    lbrRenderAreaChart(data.areas || []);
+    lbrRenderStatusChart(summary);
+    lbrRenderAreas(data.areas || [], data.areaBasis);
+    lbrSetFactorOptions(data.factors || []);
+    lbrRenderFactors(data.factors || []);
+    lbrRenderMapping(summary, data.mapping || []);
+    if (LbrState.view === 'facility' && !document.getElementById('lbrDesa').value) {
+      lbrSetSelectOptions('lbrDesa', (data.areas || []).map(function(row) { return row.area; })
+        .filter(function(value) { return value !== 'BELUM TERPETAKAN'; }), 'Semua desa');
+    }
+  }
+
+  function lbrRenderAreaChart(rows) {
+    const root = document.getElementById('lbrAreaChart');
+    root.replaceChildren();
+    document.getElementById('lbrChartTitle').textContent =
+      'Kandidat terindikasi risiko tinggi per ' + (LbrState.view === 'county' ? 'Puskesmas' : 'desa');
+    const top = rows.filter(function(row) { return row.area && row.area !== 'BELUM TERPETAKAN'; })
+      .slice(0, 8);
+    if (!top.length) { root.textContent = 'Belum ada wilayah dalam cakupan ini.'; return; }
+    const max = Math.max.apply(null, top.map(function(row) { return Number(row.kandidat_risiko_tinggi) || 0; })) || 1;
+    top.forEach(function(row) {
+      const line = document.createElement('div');
+      line.className = 'lbr-bar-row';
+      const name = document.createElement('span');
+      name.textContent = row.area;
+      const track = document.createElement('div');
+      track.className = 'lbr-bar-track';
+      track.setAttribute('role', 'img');
+      track.setAttribute('aria-label', row.area + ': ' + formatNumber(row.kandidat_risiko_tinggi) + ' episode');
+      const fill = document.createElement('span');
+      fill.style.width = Math.max(0, Math.min(100,
+        100 * (Number(row.kandidat_risiko_tinggi) || 0) / max)) + '%';
+      track.appendChild(fill);
+      const value = document.createElement('strong');
+      value.textContent = formatNumber(row.kandidat_risiko_tinggi);
+      line.append(name, track, value);
+      root.appendChild(line);
+    });
+  }
+
+  function lbrRenderStatusChart(summary) {
+    const root = document.getElementById('lbrStatusChart');
+    root.replaceChildren();
+    const total = Number(summary.total_episode_riwayat) || 0;
+    if (!total) { root.textContent = 'Belum ada episode dalam cakupan ini.'; return; }
+    const groups = [
+      ['Ibu Hamil Aktif', summary.kandidat_kehamilan, '#1d736b'],
+      ['Lewat HPL 1–14 hari', summary.lewat_hpl_1_14, '#e6a23d'],
+      ['Lewat HPL 15–84 hari', summary.lewat_hpl_15_84, '#d98530'],
+      ['Lewat HPL >84 hari', summary.lewat_hpl_gt84, '#bd5a3c'],
+      ['Riwayat luaran tercatat', summary.riwayat_luaran, '#6389a8'],
+      ['Indikasi sudah melahirkan', summary.indikasi_sudah_melahirkan, '#8c78a8'],
+      ['Perlu telaah luaran', summary.perlu_telaah_luaran, '#9f6d75']
+    ];
+    const counted = groups.reduce(function(sum, group) { return sum + (Number(group[1]) || 0); }, 0);
+    if (counted < total) groups.push(['Status lainnya', total - counted, '#a6b4b4']);
+    let angle = 0;
+    const segments = groups.filter(function(group) { return Number(group[1]) > 0; }).map(function(group) {
+      const start = angle;
+      angle += 100 * Number(group[1]) / Math.max(total, counted);
+      return group[2] + ' ' + start.toFixed(3) + '% ' + angle.toFixed(3) + '%';
+    });
+    const ring = document.createElement('div');
+    ring.className = 'lbr-donut';
+    ring.style.background = 'conic-gradient(' + segments.join(', ') + ')';
+    ring.setAttribute('role', 'img');
+    ring.setAttribute('aria-label', 'Distribusi status pemantauan dari ' + formatNumber(total) + ' episode');
+    const center = document.createElement('div');
+    center.className = 'lbr-donut-center';
+    const count = document.createElement('strong');
+    count.textContent = formatNumber(total);
+    const caption = document.createElement('small');
+    caption.textContent = 'episode';
+    center.append(count, caption);
+    ring.appendChild(center);
+    const legend = document.createElement('div');
+    legend.className = 'lbr-status-legend';
+    groups.forEach(function(group) {
+      if (!Number(group[1])) return;
+      const line = document.createElement('div');
+      const dot = document.createElement('span');
+      dot.style.backgroundColor = group[2];
+      const label = document.createElement('span');
+      label.textContent = group[0];
+      const value = document.createElement('strong');
+      value.textContent = formatNumber(group[1]);
+      line.append(dot, label, value);
+      legend.appendChild(line);
+    });
+    root.append(ring, legend);
+  }
+
+  function lbrRenderPriorityList(items) {
+    const root = document.getElementById('lbrPriorities');
+    root.replaceChildren();
+    items.forEach(function(item) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.disabled = !LbrState.access.canViewBnba;
+      button.textContent = item[0] + ' · ' + formatNumber(item[1]) + ' episode';
+      button.addEventListener('click', function() { lbrOpenQueue(item[2]); });
+      root.appendChild(button);
+    });
+  }
+
+  function lbrRenderAreas(rows, basis) {
+    document.getElementById('lbrAreaBasis').textContent = basis || '';
+    const root = document.getElementById('lbrAreas');
+    root.replaceChildren();
+    if (LbrState.view === 'bidan') {
+      (LbrState.access.bidanAssignments || []).forEach(function(item) {
+        const p = document.createElement('p');
+        p.className = 'lbr-factor-row';
+        p.textContent = item.puskesmas + ' · ' + item.desa + ' · ' + item.namaBidan;
+        root.appendChild(p);
+      });
+      if (!root.children.length) root.textContent = 'Wilayah belum tersedia.';
+      return;
+    }
+    if (!rows.length) { root.textContent = 'Tidak ada wilayah dalam cakupan ini.'; return; }
+    const table = document.createElement('table');
+    table.className = 'lbr-area-table';
+    const head = document.createElement('thead');
+    const heading = document.createElement('tr');
+    const areaHeadings = [LbrState.view === 'county' ? 'Puskesmas kandidat' : 'Desa'];
+    if (LbrState.view === 'facility') areaHeadings.push('Bidan aktif');
+    areaHeadings.concat(['Risiko tinggi', 'Lewat HPL', 'ANC belum tercatat']).forEach(function(label) {
+      const th = document.createElement('th');
+      if (label === 'Bidan aktif') th.className = 'lbr-area-bidan';
+      th.textContent = label;
+      heading.appendChild(th);
+    });
+    head.appendChild(heading);
+    const body = document.createElement('tbody');
+    rows.slice(0, 10).forEach(function(row) {
+      const tr = document.createElement('tr');
+      const area = document.createElement('td');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = row.area || 'Belum terpetakan';
+      button.addEventListener('click', function() {
+        if (LbrState.view === 'county' && LbrState.access.officialPuskesmasOptions.indexOf(row.area) !== -1) {
+          lbrSetView('facility');
+          document.getElementById('lbrPuskesmas').value = row.area;
+        } else if (LbrState.view === 'county') {
+          document.getElementById('lbrPuskesmas').value = row.area;
+        } else if (LbrState.view === 'facility' && row.area !== 'BELUM TERPETAKAN') {
+          document.getElementById('lbrDesa').value = row.area;
+        }
+        lbrFiltersChanged();
+      });
+      area.appendChild(button);
+      tr.appendChild(area);
+      if (LbrState.view === 'facility') {
+        const bidan = document.createElement('td');
+        bidan.className = 'lbr-area-bidan';
+        bidan.textContent = (row.bidan_names || []).join(' / ') || 'Belum tersedia';
+        tr.appendChild(bidan);
+      }
+      [row.kandidat_risiko_tinggi, row.lewat_hpl_belum_ada_luaran,
+        row.anc_belum_tercatat_28hari].forEach(function(value) {
+        const cell = document.createElement('td');
+        cell.textContent = formatNumber(value);
+        tr.appendChild(cell);
+      });
+      body.appendChild(tr);
+    });
+    table.append(head, body);
+    root.appendChild(table);
+  }
+
+  const LBR_FACTOR_LABELS = {
+    ANEMIA: 'Anemia terindikasi', KEK: 'Risiko kurang energi kronis (KEK)',
+    KEK_ANC: 'Risiko kurang energi kronis (KEK)',
+    KEK_REGISTRATION_PROVISIONAL: 'Risiko KEK dari pendaftaran (perlu konfirmasi)',
+    HYPERTENSION: 'Tekanan darah tinggi terindikasi', AGE_LT20: 'Usia ibu berisiko (<20 tahun)',
+    AGE_GT35: 'Usia ibu berisiko (>35 tahun)', SHORT_STATURE: 'Tinggi badan <145 cm tercatat',
+    UNDERWEIGHT_PREPREG_BMI: 'Berat badan sebelum hamil rendah (berdasarkan IMT)',
+    HIGH_PARITY: 'Riwayat persalinan banyak', PREECLAMPSIA: 'Ada catatan preeklampsia',
+    ECLAMPSIA: 'Ada catatan eklampsia', NON_CEPHALIC_PRESENTATION: 'Ada catatan posisi janin bukan kepala',
+    HIV_REACTIVE: 'Skrining HIV reaktif tercatat', SYPHILIS_POSITIVE: 'Hasil sifilis positif tercatat',
+    HEPATITIS_REPORTED_POSITIVE: 'Hasil hepatitis positif dilaporkan'
+  };
+
+  function lbrFactorLabel(code) {
+    return LBR_FACTOR_LABELS[code] || 'Faktor tercatat: ' + String(code || 'Belum tersedia');
+  }
+
+  function lbrRenderFactors(rows) {
+    const root = document.getElementById('lbrFactors');
+    root.replaceChildren();
+    if (!rows.length) { root.textContent = 'Tidak ada faktor tercatat dalam cakupan ini.'; return; }
+    const max = Math.max.apply(null, rows.map(function(row) { return Number(row.episodes) || 0; })) || 1;
+    rows.forEach(function(row) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'lbr-factor-row lbr-factor-button';
+      const label = lbrFactorLabel(row.factor_code);
+      const title = document.createElement('strong');
+      title.className = 'lbr-factor-title';
+      title.textContent = label;
+      button.appendChild(title);
+      [[row.episodes, 'Episode', 'episodes'], [row.unique_mothers, 'Ibu unik', 'mothers']]
+        .forEach(function(metric) {
+          const count = Math.max(0, Number(metric[0]) || 0);
+          const line = document.createElement('span');
+          line.className = 'lbr-factor-metric';
+          const name = document.createElement('span');
+          name.textContent = metric[1];
+          const track = document.createElement('span');
+          track.className = 'lbr-factor-track lbr-factor-track-' + metric[2];
+          const fill = document.createElement('span');
+          fill.style.width = Math.min(100, 100 * count / max) + '%';
+          track.appendChild(fill);
+          const value = document.createElement('span');
+          value.className = 'lbr-factor-value';
+          value.textContent = formatNumber(count);
+          line.append(name, track, value);
+          button.appendChild(line);
+        });
+      if (Number(row.episodes_without_valid_nik) > 0) {
+        const note = document.createElement('small');
+        note.className = 'lbr-factor-missing';
+        note.textContent = formatNumber(row.episodes_without_valid_nik) +
+          ' episode tanpa NIK 16 digit';
+        button.appendChild(note);
+      }
+      button.setAttribute('aria-label', label + ': ' + formatNumber(row.episodes) +
+        ' episode, ' + formatNumber(row.unique_mothers) + ' ibu unik; ' +
+        formatNumber(row.episodes_without_valid_nik) + ' episode tanpa NIK 16 digit');
+      const selected = document.getElementById('lbrFactor').value === row.factor_code;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      button.addEventListener('click', function() {
+        lbrSelectFactor(selected ? '' : row.factor_code);
+      });
+      root.appendChild(button);
+    });
+  }
+
+  function lbrRenderMapping(summary, rows) {
+    const root = document.getElementById('lbrMapping');
+    root.replaceChildren();
+    const p = document.createElement('p');
+    p.textContent = formatNumber(summary.atribusi_valid) + ' atribusi valid dari ' +
+      formatNumber(summary.total_episode_riwayat) + ' episode.';
+    root.appendChild(p);
+    const progress = document.createElement('progress');
+    progress.max = Number(summary.total_episode_riwayat) || 1;
+    progress.value = Number(summary.atribusi_valid) || 0;
+    progress.setAttribute('aria-label', 'Cakupan atribusi valid');
+    root.appendChild(progress);
+    rows.slice(0, 6).forEach(function(row) {
+      const note = document.createElement('p');
+      note.className = 'lbr-mapping-row';
+      note.textContent = lbrMappingLabel(row.status) + ' · ' + formatNumber(row.episodes);
+      root.appendChild(note);
+    });
+  }
+
+  function lbrMappingLabel(status) {
+    const value = String(status || '');
+    if (value === '06_UNIQUE_PUSKESMAS_DESA_MATCH') return 'Bidan penanggung jawab cocok dengan roster dan wilayah';
+    if (value.includes('MULTIPLE_BIDAN')) return 'Beberapa bidan pada satu desa';
+    if (value.includes('NO_BIDAN')) return 'Belum ada bidan';
+    if (value.includes('NO_ROSTER')) return 'Belum cocok dengan roster';
+    if (value.includes('DESA_ONLY')) return 'Baru kandidat desa';
+    if (value.includes('RSUD')) return 'Kasus RSUD perlu telaah wilayah';
+    return 'Perlu telaah data (' + (value || 'status belum tersedia') + ')';
+  }
+
+  function lbrOpenQueue(queue, scroll) {
+    if (!LbrState.access || !LbrState.access.canViewBnba) return;
+    LbrState.queue = queue;
+    LbrState.page = 1;
+    LbrState.listOpen = true;
+    document.getElementById('lbrBnbaSection').hidden = false;
+    const labels = {
+      CANDIDATE: 'Ibu Hamil Aktif', HIGH_RISK: 'Kandidat terindikasi risiko tinggi',
+      NO_ANC_28: 'Kandidat dengan ANC belum tercatat 28 hari',
+      HIGH_RISK_NO_ANC_28: 'Kandidat berisiko tinggi yang belum ada ANC tercatat 28 hari',
+      OVERDUE: 'Lewat HPL, verifikasi luaran', CRITICAL_HISTORY: 'Riwayat sinyal kritis',
+      MAPPING_REVIEW: 'Verifikasi wilayah atau bidan',
+      DATA_REVIEW: 'Bukti terbaru perlu ditelaah', HISTORY: 'Riwayat luaran tercatat'
+    };
+    document.getElementById('lbrListTitle').textContent = labels[queue] || 'Daftar sasaran';
+    document.querySelectorAll('[data-lbr-queue]').forEach(function(button) {
+      button.classList.toggle('active', button.dataset.lbrQueue === queue);
+    });
+    lbrLoadList();
+    if (scroll !== false) {
+      document.getElementById('lbrBnbaSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  async function lbrLoadList() {
+    if (!LbrState.listOpen) return;
+    const requestId = ++LbrState.listRequestId || (LbrState.listRequestId = 1);
+    const filters = lbrFilters();
+    filters.queue = LbrState.queue;
+    document.getElementById('lbrListState').textContent = 'Memuat daftar…';
+    document.getElementById('lbrBnbaCards').replaceChildren();
+    try {
+      const data = await callServer('getLbrBnba', AppState.token, filters,
+        LbrState.page, LbrState.pageSize, document.getElementById('lbrSearch').value.trim());
+      if (requestId !== LbrState.listRequestId) return;
+      lbrRenderList(data);
+    } catch (error) {
+      if (requestId !== LbrState.listRequestId) return;
+      document.getElementById('lbrListState').textContent = error.message || 'Daftar belum tersedia.';
+      document.getElementById('lbrListCount').textContent = '';
+    }
+  }
+
+  function lbrRenderList(data) {
+    const root = document.getElementById('lbrBnbaCards');
+    root.replaceChildren();
+    document.getElementById('lbrListState').textContent = data.total ? '' :
+      'Tidak ada sasaran dengan kriteria ini.';
+    document.getElementById('lbrListCount').textContent =
+      formatNumber(data.total) + ' episode dalam cakupan dan filter ini' +
+      (document.getElementById('lbrFactor').value ?
+        ' · Faktor: ' + lbrFactorLabel(document.getElementById('lbrFactor').value) : '');
+    (data.rows || []).forEach(function(row) {
+      const card = document.createElement('article');
+      card.className = 'lbr-bnba-card';
+      const heading = document.createElement('h3');
+      heading.textContent = row.nama_ibu || 'Nama belum tersedia';
+      const status = document.createElement('p');
+      status.className = 'muted';
+      status.textContent = lbrStatusLabel(row.monitoring_group);
+      const facts = document.createElement('dl');
+      lbrAddFact(facts, 'Desa', row.operational_desa || row.desa_penanggung_jawab || 'Belum tersedia');
+      lbrAddFact(facts, 'Tanggal lahir ibu', lbrDateLabel(row.tanggal_lahir_ibu));
+      lbrAddFact(facts, 'Usia ibu saat HPHT', lbrMaternalAgeLabel(row.usia_ibu_saat_hpht));
+      lbrAddFact(facts, 'Usia kehamilan perkiraan pada snapshot', lbrGestationalAge(row.ga_days_at_snapshot));
+      lbrAddFact(facts, 'HPHT', lbrDateLabel(row.hpht));
+      lbrAddFact(facts, 'HPL', lbrDateLabel(row.hpl));
+      lbrAddFact(facts, 'NIK' + (row.nik_is_masked ? ' (disamarkan)' : ''), row.nik_display);
+      lbrAddFact(facts, 'No HP', 'Belum tersedia dari sumber terverifikasi');
+      lbrAddFact(facts, 'Alamat', row.alamat ||
+        (LbrState.access.canViewFullNik ? 'Belum tersedia' : 'Disembunyikan: izin identitas lengkap belum diberikan'));
+      lbrAddFact(facts, 'ANC terakhir tercatat', lbrDateLabel(row.last_anc_date));
+      lbrAddFact(facts, 'Bidan aktif', lbrOperationalBidanLabel(row));
+      const factorCodes = row.latest_supported_risk_factors || [];
+      const selectedFactor = document.getElementById('lbrFactor').value;
+      const shownFactors = selectedFactor && factorCodes.indexOf(selectedFactor) !== -1 ?
+        [selectedFactor].concat(factorCodes.filter(function(code) { return code !== selectedFactor; })) :
+        factorCodes;
+      lbrAddFact(facts, 'Faktor risiko tercatat', shownFactors.slice(0, 2)
+        .map(lbrFactorLabel).join(', ') || 'Belum tersedia', 'lbr-risk-fact');
+      lbrAddFact(facts, 'Alasan masuk daftar', lbrQueueReason(row));
+      const detail = document.createElement('button');
+      detail.type = 'button';
+      detail.className = 'button button-secondary';
+      detail.textContent = 'Detail';
+      detail.addEventListener('click', function() { lbrOpenDetail(row.pregnancy_episode_id); });
+      card.append(heading, status, facts, detail);
+      root.appendChild(card);
+    });
+    document.getElementById('lbrPageNumber').textContent = 'Halaman ' + data.page;
+    document.getElementById('lbrPrev').disabled = data.page <= 1;
+    document.getElementById('lbrNext').disabled = data.page * data.pageSize >= data.total;
+  }
+
+  function lbrAddFact(root, label, value, className) {
+    const wrap = document.createElement('div');
+    if (className) wrap.className = className;
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = label;
+    dd.textContent = value == null || value === '' ? 'Belum tersedia' : String(value);
+    wrap.append(dt, dd);
+    root.appendChild(wrap);
+    return wrap;
+  }
+
+  function lbrAddNikFact(root, row, episodeId) {
+    const wrap = lbrAddFact(root, 'NIK (disamarkan)', row.nik_display);
+    if (!LbrState.access.canViewFullNik) {
+      const note = document.createElement('small');
+      note.className = 'lbr-identity-note';
+      note.textContent = 'Akun ini belum diberi izin melihat NIK lengkap.';
+      wrap.appendChild(note);
+      return;
+    }
+    if (!episodeId || !row.nik_display) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'lbr-nik-reveal';
+    button.textContent = 'Lihat NIK lengkap';
+    button.addEventListener('click', async function() {
+      button.disabled = true;
+      try {
+        const fullNik = await callServer('getLbrEpisodeNik', AppState.token, episodeId);
+        if (!wrap.isConnected || !document.getElementById('lbrDetailDialog').open) return;
+        wrap.querySelector('dd').textContent = fullNik || 'NIK belum tersedia';
+        wrap.querySelector('dt').textContent = 'NIK lengkap';
+        button.remove();
+      } catch (error) {
+        if (wrap.isConnected) {
+          button.textContent = error.message || 'Coba lagi untuk melihat NIK';
+          button.disabled = false;
+        }
+      }
+    });
+    wrap.appendChild(button);
+  }
+
+  function lbrGestationalAge(days) {
+    if (days === null || typeof days === 'undefined' || days === '') return 'Belum tersedia';
+    const value = Number(days);
+    return Number.isFinite(value) && value >= 0 && value <= 350 ?
+      Math.floor(value / 7) + ' minggu ' + value % 7 + ' hari' : 'Belum tersedia';
+  }
+
+  function lbrMaternalAgeLabel(years) {
+    if (years === null || typeof years === 'undefined' || years === '') return 'Belum tersedia';
+    const value = Number(years);
+    if (!Number.isFinite(value) || value < 10 || value > 70) return 'Perlu verifikasi';
+    return Math.floor(value) + ' tahun';
+  }
+
+  function lbrOperationalBidanLabel(row) {
+    const names = Array.isArray(row && row.operational_bidan_names) ?
+      row.operational_bidan_names.filter(Boolean) : [];
+    if (names.length > 1) {
+      return names.join(' / ') + ' · dua bidan aktif; pembagian sasaran individual belum definitif';
+    }
+    return names[0] || (row && row.nama_bidan_penanggung_jawab) || 'Belum tersedia';
+  }
+
+  function lbrDateLabel(value) {
+    return value ? formatDate(value) : 'Belum tersedia';
+  }
+
+  function lbrStatusLabel(group) {
+    const labels = {
+      '01_KANDIDAT_AKTIF_SEBELUM_HPL': 'Ibu Hamil Aktif',
+      '02_LEWAT_HPL_1_14': 'Lewat HPL 1–14 hari; luaran belum tercatat',
+      '03_LEWAT_HPL_15_84': 'Lewat HPL 15–84 hari; luaran belum tercatat',
+      '04_LEWAT_HPL_GT84': 'Lewat HPL >84 hari; luaran belum tercatat',
+      '05_RIWAYAT_LUARAN_TERCATAT': 'Riwayat luaran tercatat',
+      '06_INDIKASI_SUDAH_MELAHIRKAN': 'Indikasi sudah melahirkan; perlu telaah',
+      '07_REVIEW_LUARAN': 'Perlu telaah luaran'
+    };
+    return labels[group] || 'Perlu telaah data';
+  }
+
+  function lbrQueueReason(row) {
+    const labels = {
+      CANDIDATE: 'Ibu Hamil Aktif pada snapshot',
+      HIGH_RISK: 'Bukti risiko terbaru tercatat',
+      NO_ANC_28: 'Catatan ANC baru tidak ditemukan dalam 28 hari',
+      HIGH_RISK_NO_ANC_28: 'Bukti risiko terbaru dan catatan ANC baru tidak ditemukan',
+      OVERDUE: 'Lewat HPL; hasil kehamilan belum tercatat',
+      CRITICAL_HISTORY: 'Pernah ada sinyal skrining kritis',
+      MAPPING_REVIEW: 'Penanggung jawab wilayah/bidan belum definitif',
+      DATA_REVIEW: 'Bukti terbaru berbeda antar sumber',
+      HISTORY: 'Luaran kehamilan sudah tercatat'
+    };
+    return labels[LbrState.queue] || lbrStatusLabel(row.monitoring_group);
+  }
+
+  async function lbrOpenDetail(episodeId) {
+    const dialog = document.getElementById('lbrDetailDialog');
+    document.getElementById('lbrDetailTitle').textContent = 'Memuat detail…';
+    document.getElementById('lbrDetailBody').replaceChildren();
+    dialog.showModal();
+    try {
+      const row = await callServer('getLbrEpisodeDetail', AppState.token, episodeId);
+      if (!dialog.open) return;
+      document.getElementById('lbrDetailTitle').textContent = row.nama_ibu || 'Nama belum tersedia';
+      const root = document.getElementById('lbrDetailBody');
+      const status = document.createElement('p');
+      status.textContent = lbrStatusLabel(row.monitoring_group);
+      const facts = document.createElement('dl');
+      lbrAddFact(facts, 'Tanggal penilaian', lbrDateLabel(row.risk_snapshot_date));
+      lbrAddFact(facts, 'Tanggal lahir ibu', lbrDateLabel(row.tanggal_lahir_ibu));
+      lbrAddFact(facts, 'Usia ibu saat HPHT', lbrMaternalAgeLabel(row.usia_ibu_saat_hpht));
+      lbrAddFact(facts, 'HPHT', lbrDateLabel(row.hpht));
+      lbrAddFact(facts, 'HPL', lbrDateLabel(row.hpl));
+      lbrAddNikFact(facts, row, episodeId);
+      lbrAddFact(facts, 'No HP', 'Belum tersedia dari sumber terverifikasi');
+      lbrAddFact(facts, 'Alamat', row.alamat ||
+        (LbrState.access.canViewFullNik ? 'Belum tersedia' : 'Disembunyikan: izin identitas lengkap belum diberikan'));
+      lbrAddFact(facts, 'ANC terakhir tercatat', lbrDateLabel(row.last_anc_date));
+      lbrAddFact(facts, 'Jumlah tanggal ANC tercatat', row.recorded_anc_dates);
+      lbrAddFact(facts, 'Status risiko terbaru', row.latest_high_risk_evidence === true ?
+        'Terindikasi risiko tinggi' : lbrRiskStatusLabel(row.risk_summary_status));
+      lbrAddFact(facts, 'Pernah memiliki faktor risiko', row.ever_high_risk_evidence === true ? 'Ya, tercatat' : 'Tidak terkonfirmasi dalam data tersedia');
+      lbrAddFact(facts, 'Riwayat sinyal kritis', row.ever_critical_screening_signal === true ? 'Pernah tercatat' : 'Tidak terkonfirmasi dalam data tersedia');
+      lbrAddFact(facts, 'Faktor risiko tercatat', (row.latest_supported_risk_factors || [])
+        .map(lbrFactorLabel).join(', ') || 'Belum tersedia', 'lbr-risk-fact');
+      lbrAddFact(facts, 'Status bukti', lbrCoverageLabel(row.risk_evidence_coverage_status));
+      lbrAddFact(facts, (row.operational_bidan_names || []).length > 1 ?
+        'Bidan aktif di desa' : 'Bidan penanggung jawab', lbrOperationalBidanLabel(row));
+      root.append(status, facts);
+      const ancHistory = row.ancHistory || [];
+      const riskTitle = document.createElement('h3');
+      riskTitle.className = 'lbr-risk-heading';
+      riskTitle.textContent = 'Bukti faktor risiko yang tercatat';
+      root.appendChild(riskTitle);
+      const evidence = row.risk_evidence_sample || [];
+      if (!evidence.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Belum ada sampel bukti faktor risiko dari ANC yang terhubung.';
+        root.appendChild(empty);
+      } else {
+        evidence.forEach(function(item) {
+          const p = document.createElement('p');
+          p.className = 'lbr-factor-row lbr-risk-evidence';
+          p.textContent = formatDate(item.anc_date) + ' · ' +
+            (item.source_system || 'Sumber belum tersedia') + ' · ' +
+            (item.risk_factors_in_encounter || []).map(lbrFactorLabel).join(', ');
+          root.appendChild(p);
+          const related = ancHistory.filter(function(event) {
+            return event.source_encounter_key && item.source_encounter_key &&
+              event.source_encounter_key === item.source_encounter_key;
+          });
+          const result = document.createElement('p');
+          result.className = 'lbr-anc-measurements';
+          result.textContent = lbrRiskEvidenceDetail(item, related);
+          root.appendChild(result);
+        });
+      }
+      const ancTitle = document.createElement('h3');
+      ancTitle.textContent = 'Riwayat ANC dan hasil pemeriksaan';
+      root.appendChild(ancTitle);
+      lbrRenderKVisits(root, row.reportedK1K6, ancHistory, row.ancHistoryTruncated);
+      lbrRender12tDocumentation(root, row.anc12tDocumentation, ancHistory);
+      if (!ancHistory.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Belum ada ANC yang tercatat dan terhubung langsung ke episode ini.';
+        root.appendChild(empty);
+      } else {
+        ancHistory.forEach(function(event) {
+          const p = document.createElement('p');
+          p.className = 'lbr-factor-row';
+          const facility = lbrAncFacilityInfo(event);
+          p.textContent = formatDate(event.anc_date) + ' · ' +
+            (event.source_system || 'Sumber belum tersedia') + ' · ' +
+            facility.main +
+            (event.k_visit_reported ? ' · ' + event.k_visit_reported + ' dilaporkan' : '');
+          root.appendChild(p);
+          if (facility.detail.length) {
+            const facilityDetail = document.createElement('p');
+            facilityDetail.className = 'lbr-anc-measurements';
+            facilityDetail.textContent = facility.detail.join(' · ');
+            root.appendChild(facilityDetail);
+          }
+          const measurements = document.createElement('p');
+          measurements.className = 'lbr-anc-measurements';
+          measurements.textContent = lbrAncMeasurements(event).join(' · ') ||
+            'Hasil pemeriksaan terstruktur belum tersedia pada catatan ini.';
+          root.appendChild(measurements);
+          const twelve = lbr12tResults(event).filter(function(item) {
+            return !['t01_weight_recorded', 't02_height_recorded', 't03_bp_recorded',
+              't04_lila_encounter_evidence', 't06_fetal_assessment_recorded'].includes(item[0]);
+          });
+          if (twelve.length) {
+            const details = document.createElement('p');
+            details.className = 'lbr-anc-measurements';
+            details.textContent = twelve.map(function(item) { return item[1]; }).join(' · ');
+            root.appendChild(details);
+          }
+        });
+      }
+      if (row.ancHistoryTruncated) {
+        const note = document.createElement('p');
+        note.textContent = 'Daftar ANC dibatasi 100 encounter. Gunakan sistem sumber untuk riwayat lengkap.';
+        root.appendChild(note);
+      }
+      if (row.has_latest_evidence_conflict) {
+        const warning = document.createElement('p');
+        warning.className = 'alert warning';
+        warning.textContent = 'Bukti risiko terbaru berbeda antar sumber; perlu telaah.';
+        root.appendChild(warning);
+      }
+    } catch (error) {
+      document.getElementById('lbrDetailTitle').textContent = 'Detail belum tersedia';
+      document.getElementById('lbrDetailBody').textContent = error.message || 'Gagal memuat detail.';
+    }
+  }
+
+  function lbrAncMeasurements(event) {
+    const parts = [];
+    function measured(value) { return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)); }
+    if (measured(event.hb_g_dl)) parts.push('Hb ' + event.hb_g_dl + ' g/dL');
+    if (event.hb_category) parts.push('Kategori Hb sumber: ' + event.hb_category);
+    if (measured(event.sbp_mmhg) || measured(event.dbp_mmhg)) {
+      parts.push('Tekanan darah ' + (measured(event.sbp_mmhg) ? event.sbp_mmhg : '?') + '/' +
+        (measured(event.dbp_mmhg) ? event.dbp_mmhg : '?') + ' mmHg');
+    }
+    if (measured(event.lila_cm_recorded)) parts.push('LiLA ' + event.lila_cm_recorded + ' cm');
+    if (measured(event.height_cm)) parts.push('Tinggi ' + event.height_cm + ' cm');
+    if (measured(event.weight_kg)) parts.push('Berat ' + event.weight_kg + ' kg');
+    if (measured(event.djj_bpm)) parts.push('DJJ ' + event.djj_bpm + ' bpm');
+    if (event.bp_category) parts.push('Kategori tekanan darah sumber: ' + event.bp_category);
+    if (event.djj_category) parts.push('Kategori DJJ sumber: ' + event.djj_category);
+    if (event.usg_category) parts.push('Kategori USG sumber: ' + event.usg_category);
+    if (event.lila_12t_verified === true) parts.push('Bukti LiLA 12T terverifikasi di sumber');
+    return parts;
+  }
+
+  function lbrAncFacilityInfo(event) {
+    const oldLabel = event.facility_name || 'Fasilitas belum tersedia';
+    if (event.source_system !== 'SIGIZI' || !event.facility_enrichment_key) {
+      return { main: oldLabel, detail: [] };
+    }
+    const status = event.status_pemetaan_pelapor;
+    let reporter = 'Belum diketahui';
+    if (status === 'SINGLE_OFFICIAL_PUSKESMAS') {
+      reporter = event.puskesmas_pelapor || 'Belum diketahui';
+    } else if (status === 'REVIEW_MIXED_ORGANIZATION_IDS') {
+      reporter = 'Perlu verifikasi';
+    } else if (status === 'REVIEW_MULTIPLE_PUSKESMAS') {
+      reporter = 'Lebih dari satu kandidat, perlu verifikasi';
+    }
+    const needsReview = status !== 'SINGLE_OFFICIAL_PUSKESMAS' ||
+      event.label_perlu_verifikasi === true ||
+      event.perlu_review_tempat_pelayanan === true ||
+      event.perlu_review_puskesmas_pelapor === true;
+    const written = event.tempat_pelayanan_tertulis || event.facility_name;
+    if (needsReview) {
+      const detail = ['Tempat pemeriksaan: Belum terverifikasi'];
+      if (written) detail.push('Tempat pelayanan tertulis: ' + written);
+      return { main: 'Puskesmas pelapor: ' + reporter, detail: detail };
+    }
+    const place = written || event.fasilitas_untuk_tampilan;
+    if (!place) {
+      return { main: 'Puskesmas pelapor: ' + reporter,
+        detail: ['Tempat pemeriksaan: Belum terverifikasi'] };
+    }
+    return { main: 'Tempat pelayanan tertulis: ' + place,
+      detail: ['Puskesmas pelapor: ' + reporter, 'Status tempat: Mengikuti catatan sumber'] };
+  }
+
+  function lbrRiskMeasurements(item, event) {
+    const codes = item.risk_factors_in_encounter || [];
+    const parts = [];
+    const clinical = event.clinical12t || {};
+    function measured(value) { return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)); }
+    if (codes.indexOf('ANEMIA') !== -1) {
+      if (measured(event.hb_g_dl)) parts.push('Hb ' + event.hb_g_dl + ' g/dL');
+      if (event.hb_category) parts.push('Kategori Hb sumber: ' + event.hb_category);
+    }
+    if (codes.indexOf('SHORT_STATURE') !== -1 && measured(event.height_cm)) {
+      parts.push('Tinggi ' + event.height_cm + ' cm');
+    }
+    if ((codes.indexOf('KEK') !== -1 || codes.indexOf('KEK_ANC') !== -1) && measured(event.lila_cm_recorded)) {
+      parts.push('LiLA ' + event.lila_cm_recorded + ' cm');
+    }
+    if (codes.indexOf('KEK') !== -1 && event.clinical12t && event.clinical12t.kek_status) {
+      parts.push('Status KEK sumber: ' + event.clinical12t.kek_status);
+    }
+    if (codes.indexOf('HYPERTENSION') !== -1) {
+      if (measured(event.sbp_mmhg) || measured(event.dbp_mmhg)) {
+        parts.push('Tekanan darah ' + (measured(event.sbp_mmhg) ? event.sbp_mmhg : '?') +
+          '/' + (measured(event.dbp_mmhg) ? event.dbp_mmhg : '?') + ' mmHg');
+      }
+      if (event.bp_category) parts.push('Kategori tekanan darah sumber: ' + event.bp_category);
+    }
+    if (codes.indexOf('HIV_REACTIVE') !== -1 && clinical.hiv) {
+      parts.push('HIV sumber: ' + clinical.hiv);
+    }
+    if (codes.indexOf('SYPHILIS_POSITIVE') !== -1 && clinical.sifilis) {
+      parts.push('Sifilis sumber: ' + clinical.sifilis);
+    }
+    if (codes.indexOf('HEPATITIS_REPORTED_POSITIVE') !== -1 && clinical.hepatitis) {
+      parts.push('Hepatitis sumber: ' + clinical.hepatitis);
+    }
+    return parts;
+  }
+
+  function lbrRiskEvidenceDetail(item, related) {
+    if (!related.length) {
+      return 'Catatan ANC sumber yang tepat tidak ditemukan dalam riwayat yang ditampilkan.';
+    }
+    return related.map(function(event) {
+      return lbrRiskMeasurements(item, event).join(' · ');
+    }).filter(Boolean).join(' | ') ||
+      'Nilai pemeriksaan terkait belum tersedia pada ANC terhubung.';
+  }
+
+  function lbrRenderKVisits(root, reported, ancHistory, truncated) {
+    const title = document.createElement('h4');
+    title.textContent = 'Kelengkapan kunjungan K1–K6';
+    root.appendChild(title);
+    const note = document.createElement('p');
+    note.className = 'muted';
+    note.textContent = 'K1–K6 mengikuti label yang dilaporkan sumber. Satu tanggal dapat memiliki lebih dari satu catatan sumber; label kosong tidak berarti kunjungan tidak dilakukan.';
+    root.appendChild(note);
+    const grid = document.createElement('div');
+    grid.className = 'lbr-k-grid';
+    for (let number = 1; number <= 6; number++) {
+      const code = 'K' + number;
+      const cell = document.createElement('section');
+      const visits = ancHistory.filter(function(event) {
+        return String(event.k_visit_reported || '').toUpperCase() === code;
+      }).sort(function(a, b) { return String(a.anc_date).localeCompare(String(b.anc_date)); });
+      const heading = document.createElement('strong');
+      const summary = reported && reported['k' + number];
+      const dates = summary && Number(summary.date_count);
+      heading.textContent = code + (Number.isFinite(dates) && dates > 0 ?
+        ' · ' + dates + ' tanggal dilaporkan' :
+        (visits.length ? ' · ada label terhubung' : ' · belum ada label terhubung'));
+      cell.appendChild(heading);
+      visits.forEach(function(event) {
+        const p = document.createElement('p');
+        p.textContent = lbrDateLabel(event.anc_date) + ' · ' +
+          lbrAncFacilityInfo(event).main + ' · ' +
+          (event.source_system || 'Sumber belum tersedia');
+        cell.appendChild(p);
+      });
+      if (!visits.length && dates > 0) {
+        const p = document.createElement('p');
+        p.textContent = truncated ? 'Tanggal di luar 100 catatan yang ditampilkan.' :
+          'Tanggal/lokasi belum tersedia pada catatan terhubung.';
+        cell.appendChild(p);
+      }
+      grid.appendChild(cell);
+    }
+    root.appendChild(grid);
+    const ambiguous = ancHistory.filter(function(event) {
+      return event.k_visit_mapping_status === 'MULTIPLE_K_REVIEW';
+    });
+    if (ambiguous.length) {
+      const review = document.createElement('p');
+      review.className = 'muted';
+      review.textContent = ambiguous.length + ' catatan memiliki lebih dari satu kode K di sumber dan perlu telaah; tidak dimasukkan ke K1–K6.';
+      root.appendChild(review);
+    }
+  }
+
+  function lbr12tResults(event) {
+    const c = event.clinical12t || {};
+    const parts = [];
+    function add(key, label, value, unit) {
+      if (value !== null && value !== undefined && String(value).trim() !== '') {
+        parts.push([key, label + ': ' + value + (unit || '')]);
+      }
+    }
+    add('t01_weight_recorded', 'Berat badan', event.weight_kg, ' kg');
+    add('t02_height_recorded', 'Tinggi badan', event.height_cm, ' cm');
+    if (event.sbp_mmhg !== null && event.sbp_mmhg !== undefined ||
+        event.dbp_mmhg !== null && event.dbp_mmhg !== undefined) {
+      add('t03_bp_recorded', 'Tekanan darah',
+        (event.sbp_mmhg ?? '?') + '/' + (event.dbp_mmhg ?? '?'), ' mmHg');
+    }
+    add('t03_bp_recorded', 'Kategori tekanan darah sumber', event.bp_category);
+    add('t04_lila_encounter_evidence', 'LiLA', event.lila_cm_recorded, ' cm');
+    add('t05_tfu_recorded', 'Tinggi fundus', c.tfu_cm, ' cm');
+    add('t05_tfu_recorded', 'Kategori TFU sumber', c.tfu_category);
+    add('t06_fetal_assessment_recorded', 'DJJ', event.djj_bpm, ' bpm');
+    add('t06_fetal_assessment_recorded', 'Kategori DJJ sumber', event.djj_category);
+    add('t06_fetal_assessment_recorded', 'Presentasi janin sumber', c.fetal_presentation);
+    add('t06_fetal_assessment_recorded', 'Jumlah janin sumber', c.number_of_fetuses);
+    add('t07_tt_history_recorded', 'Riwayat imunisasi Td sumber', c.tt_last);
+    add('t08_ttd_count_recorded', 'Tablet tambah darah diterima', c.ttd_count);
+    add('t08_ttd_count_recorded', 'MMS diterima', c.mms_count);
+    add('t09_lab_recorded', 'Hb', event.hb_g_dl, ' g/dL');
+    add('t09_lab_recorded', 'Kategori Hb sumber', event.hb_category);
+    [['blood_group','Golongan darah'], ['rhesus','Rhesus'], ['hiv','HIV'],
+      ['hepatitis','Hepatitis'], ['sifilis','Sifilis'], ['protein_urin','Protein urin'],
+      ['glucose_category','Gula darah sewaktu'], ['other_lab','Laboratorium lain']]
+      .forEach(function(field) { add('t09_lab_recorded', field[1], c[field[0]]); });
+    add('t10_usg_recorded', 'Kategori USG sumber', event.usg_category);
+    if (c.usg_performed && /^(true|1|ya)$/i.test(c.usg_performed)) {
+      add('t10_usg_recorded', 'USG dilaporkan', 'Ya');
+    }
+    [['usg_gs_mm','GS',' mm'], ['usg_crl_mm','CRL',' mm'],
+      ['usg_bpd_mm','BPD',' mm'], ['usg_hc_mm','HC',' mm'],
+      ['usg_ac_mm','AC',' mm'], ['usg_fl_mm','FL',' mm'],
+      ['usg_sdp_cm','SDP',' cm'], ['usg_ga_weeks','Usia kehamilan USG',' minggu'],
+      ['usg_edd','HPL dari USG','']].forEach(function(field) {
+        add('t10_usg_recorded', field[1], c[field[0]], field[2]);
+      });
+    [['anemia_management','Tata laksana anemia'],
+      ['preeclampsia_management','Tata laksana preeklampsia'],
+      ['kek_management','Tata laksana KEK'],
+      ['other_risk_management','Tata laksana risiko lain']]
+      .forEach(function(field) { add('t11_management_note_recorded', field[1], c[field[0]]); });
+    add('t12_counseling_note_recorded', 'Konseling sumber', c.counseling);
+    add('t12_counseling_note_recorded', 'Skrining kesehatan jiwa sumber', c.mental_health_screening);
+    return parts;
+  }
+
+  function lbrRender12tDocumentation(root, documentation, ancHistory) {
+    const title = document.createElement('h4');
+    title.textContent = 'Dokumentasi 12T sepanjang episode';
+    root.appendChild(title);
+    const note = document.createElement('p');
+    note.className = 'muted';
+    note.textContent = 'Setiap hasil di bawah memuat nilai yang tercatat serta tanggal, sumber, dan fasilitasnya. Penanda dokumentasi dari sumber bukan verifikasi bahwa seluruh layanan telah selesai; data kosong tidak berarti layanan tidak dilakukan.';
+    root.appendChild(note);
+    const fields = [
+      ['t01_weight_recorded', '1. Berat badan'],
+      ['t02_height_recorded', '2. Tinggi badan'],
+      ['t03_bp_recorded', '3. Tekanan darah'],
+      ['t04_lila_encounter_evidence', '4. LiLA'],
+      ['t05_tfu_recorded', '5. Tinggi fundus'],
+      ['t06_fetal_assessment_recorded', '6. Penilaian janin / DJJ'],
+      ['t07_tt_history_recorded', '7. Imunisasi Td'],
+      ['t08_ttd_count_recorded', '8. Tablet tambah darah'],
+      ['t09_lab_recorded', '9. Laboratorium'],
+      ['t10_usg_recorded', '10. USG'],
+      ['t11_management_note_recorded', '11. Tata laksana'],
+      ['t12_counseling_note_recorded', '12. Konseling']
+    ];
+    const grid = document.createElement('div');
+    grid.className = 'lbr-12t-grid';
+    fields.forEach(function(field) {
+      const item = document.createElement('div');
+      const label = document.createElement('strong');
+      label.textContent = field[1];
+      const value = document.createElement('span');
+      const evidence = [];
+      ancHistory.forEach(function(event) {
+        lbr12tResults(event).filter(function(result) { return result[0] === field[0]; })
+          .forEach(function(result) {
+            evidence.push(result[1] + ' · ' + lbrDateLabel(event.anc_date) + ' · ' +
+              (event.source_system || 'Sumber belum tersedia') + ' · ' +
+              lbrAncFacilityInfo(event).main);
+          });
+      });
+      value.textContent = evidence.length ? evidence.join('\n') :
+        (documentation && documentation[field[0]] === true ?
+          'Ada penanda dokumentasi sumber; nilai pemeriksaan belum tersedia pada ANC terhubung.' :
+          'Belum ada hasil terstruktur pada ANC terhubung.');
+      item.append(label, value);
+      grid.appendChild(item);
+    });
+    root.appendChild(grid);
+  }
+
+  function lbrRiskStatusLabel(status) {
+    const labels = {
+      HIGH_RISK_EVIDENCE: 'Terindikasi risiko tinggi pada bukti terbaru',
+      HISTORY_OF_RISK_OR_UNRESOLVED_CURRENT: 'Ada riwayat risiko atau bukti terbaru belum jelas',
+      NO_HIGH_RISK_DETECTED_IN_AVAILABLE_EVIDENCE: 'Belum terdeteksi risiko tinggi pada bukti yang tersedia',
+      INSUFFICIENT_ANC_EVIDENCE: 'Bukti ANC belum cukup untuk penilaian',
+      NOT_ASSESSABLE: 'Belum dapat dinilai'
+    };
+    return labels[status] || 'Perlu telaah data';
+  }
+
+  function lbrCoverageLabel(status) {
+    const value = String(status || '');
+    if (!value) return 'Belum tersedia';
+    if (/CONFLICT/i.test(value)) return 'Bukti berbeda antar sumber';
+    if (/INSUFFICIENT|NOT_ASSESSABLE|NO_EVIDENCE/i.test(value)) return 'Bukti belum cukup';
+    if (/AVAILABLE|ASSESSED|SUFFICIENT/i.test(value)) return 'Ada bukti tercatat';
+    return 'Perlu telaah data';
+  }
+</script>

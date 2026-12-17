@@ -1,7 +1,18 @@
 -- MATNEO 2.0 application security tables.
 -- SOURCE ONLY: do not run until the security dataset location, IAM, and owner
 -- have been approved. This script never creates or changes clinical tables.
+-- The observed failed bootstrap query ran in asia-southeast2. Confirm that
+-- matneo_matching is also in asia-southeast2 and that this dataset does not
+-- already exist in another location before running this script.
 -- Expected dataset: spheres-lombok-barat.matneo_app_security
+
+SET @@location = 'asia-southeast2';
+
+CREATE SCHEMA IF NOT EXISTS `spheres-lombok-barat.matneo_app_security`
+OPTIONS (
+  location = 'asia-southeast2',
+  description = 'MATNEO 2.0 application authorization registry. No patient data.'
+);
 
 CREATE TABLE IF NOT EXISTS `spheres-lombok-barat.matneo_app_security.users` (
   email STRING NOT NULL,

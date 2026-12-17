@@ -11,6 +11,14 @@ function matneoAllowedTableIds_(options) {
       MATNEO_V2_CONFIG.TABLES[key]
     ].join('.').toLowerCase();
   });
+  Object.keys(MATNEO_V2_CONFIG.REFERENCE_TABLES || {}).forEach(function(key) {
+    const reference = MATNEO_V2_CONFIG.REFERENCE_TABLES[key];
+    ids.push([
+      MATNEO_V2_CONFIG.PROJECT_ID,
+      reference.datasetId,
+      reference.tableId
+    ].join('.').toLowerCase());
+  });
   if (settings.allowSecurity === true) {
     ids.push([
       MATNEO_V2_CONFIG.PROJECT_ID,

@@ -51,11 +51,15 @@
     <label for="userRole">Peran</label>
     <select id="userRole" required>
       <option value="user">Pengguna</option>
+      <option value="matneo_scoped">Risiko kehamilan terbatas (Puskesmas/Bidan)</option>
       <option value="admin">Admin</option>
     </select>
+    <button id="openMatneoAccessButton" class="button button-secondary" type="button" hidden>
+      Atur izin pemantauan risiko kehamilan
+    </button>
     <fieldset class="scope-fields">
       <legend>Cakupan fasilitas (opsional)</legend>
-      <p class="muted scope-help">Disimpan sebagai hook otorisasi. Penyaringan data belum diterapkan sampai aturan akses fasilitas disetujui.</p>
+      <p class="muted scope-help">Kolom lama ini tidak mengatur cakupan pemantauan risiko kehamilan. Gunakan “Atur izin pemantauan risiko kehamilan” untuk akses LBR.</p>
       <div class="scope-grid">
         <label for="userPuskesmas">Puskesmas
           <input id="userPuskesmas" type="text" autocomplete="off">
@@ -84,6 +88,51 @@
     <div class="dialog-actions">
       <button class="button button-secondary" type="button" onclick="closeUserDialog()">Batal</button>
       <button id="saveUserButton" class="button button-primary" type="submit">Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="matneoAccessDialog" class="dialog">
+  <form id="matneoAccessForm" method="dialog">
+    <div class="dialog-header">
+      <div>
+        <p class="eyebrow">Administrasi pemantauan risiko kehamilan</p>
+        <h2>Izin pengguna dan penugasan wilayah</h2>
+      </div>
+      <button id="closeMatneoAccess" class="icon-button" type="button" aria-label="Tutup">&times;</button>
+    </div>
+    <p id="matneoAccessUser" class="muted"></p>
+    <p class="muted scope-help">Izin ini hanya untuk dashboard pemantauan risiko kehamilan. Akun login harus aktif dengan peran “Risiko kehamilan terbatas”.</p>
+    <label for="matneoAccessRole">Peran wilayah</label>
+    <select id="matneoAccessRole" required>
+      <option value="">Pilih peran</option>
+      <option value="puskesmas">Puskesmas</option>
+      <option value="bidan">Bidan Desa</option>
+    </select>
+    <label for="matneoAccessFacility">Puskesmas penanggung jawab</label>
+    <select id="matneoAccessFacility" required></select>
+    <div id="matneoBidanAssignmentGroup" hidden>
+      <label for="matneoBidanAssignment">Penugasan bidan dari roster</label>
+      <select id="matneoBidanAssignment"></select>
+    </div>
+    <p id="matneoScopeLockedNote" class="muted scope-help" hidden>Peran dan scope yang sudah aktif dikunci di form ini. Perubahan penugasan perlu ditelaah terpisah.</p>
+    <label class="checkbox-row">
+      <input id="matneoAccessActive" type="checkbox" checked>
+      <span>Akses pemantauan risiko kehamilan aktif</span>
+    </label>
+    <label class="checkbox-row">
+      <input id="matneoFullNik" type="checkbox">
+      <span>Izinkan melihat NIK lengkap dan alamat</span>
+    </label>
+    <small class="muted">NIK tetap tersamar sampai tombol “Lihat NIK lengkap” diklik. Alamat tampil otomatis bagi akun yang diberi izin ini.</small>
+    <label class="checkbox-row" id="matneoVerifiedRow">
+      <input id="matneoScopeVerified" type="checkbox">
+      <span>Saya sudah mencocokkan penugasan ini dengan roster sumber</span>
+    </label>
+    <div id="matneoAccessMessage" aria-live="polite"></div>
+    <div class="dialog-actions">
+      <button id="cancelMatneoAccess" class="button button-secondary" type="button">Batal</button>
+      <button id="saveMatneoAccess" class="button button-primary" type="submit">Simpan izin</button>
     </div>
   </form>
 </dialog>
