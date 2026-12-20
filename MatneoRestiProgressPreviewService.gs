@@ -171,7 +171,9 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       'candidate_factor_status,evidence_direction,evidence_quality_status,quality_label,evidence_presentation_color, ' +
       'original_safety_color,original_episode_display_status,review_required,source_review_positive_highlight,explicit_history_loss ' +
       'FROM selected ORDER BY puskesmas, nama_ibu, pregnancy_episode_id, factor_code ' +
-      'LIMIT @pr_limit OFFSET @pr_offset) AS rows';
+      'LIMIT @pr_limit OFFSET @pr_offset) AS result_rows';
+    // ROWS is reserved by GoogleSQL. Only the SQL alias changes; the public
+    // response still exposes the existing JSON field rows.
     const results = queryMatneoObjects_(sql, params, {
       allowRestiProgressPreview: true, maxRows: 1, useQueryCache: false
     });
@@ -194,8 +196,8 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
           (countyPreview && scopedCount !== sourceCount)) failedChecks.push('SCOPED_MEMBERSHIP');
       if (!Number.isSafeInteger(selectedCount) || selectedCount < 0 || selectedCount > scopedCount ||
           !Number.isSafeInteger(selectedEpisodes) || selectedEpisodes < 0 || selectedEpisodes > selectedCount ||
-          !Array.isArray(data.rows) || data.rows.length > pagination.pageSize ||
-          data.rows.length > selectedCount) failedChecks.push('PAGED_RESPONSE');
+          !Array.isArray(data.result_rows) || data.result_rows.length > pagination.pageSize ||
+          data.result_rows.length > selectedCount) failedChecks.push('PAGED_RESPONSE');
       if (Number(data.run_count) !== 1) failedChecks.push('CANDIDATE_RUN_COUNT');
       if (Number(data.display_violations) !== 0) failedChecks.push('DISPLAY_SAFETY');
       if (!data.snapshot || data.snapshot.publication_status !== 'CANDIDATE_ONLY_NOT_PUBLISHED') {
@@ -212,8 +214,8 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     // No unmasked identifiers, raw clinical JSON or internal encounter IDs
     // are returned by the SELECT. Audit without patient or search text.
     logMatneoAccess_(actor, 'LBR_RESTI_PROGRESS_PREVIEW', 'EPISODE_FACTOR_LIST', null,
-      { resultCount: (data.rows || []).length });
-    return { snapshot: data.snapshot, summary: data.summary, rows: data.rows || [],
+      { resultCount: (data.result_rows || []).length });
+    return { snapshot: data.snapshot, summary: data.summary, rows: data.result_rows || [],
       facilities: data.facilities || [], factors: data.factors || [],
       total: selectedCount, totalEpisodes: selectedEpisodes,
       scopeMode: countyPreview ? 'KABUPATEN' :
