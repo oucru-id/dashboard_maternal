@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perkembangan Risiko Kehamilan · Pratinjau</title>
+<style>
+:root{--bg:#f3f6f8;--surface:#fff;--ink:#16302e;--muted:#597071;--brand:#14645b;--brand-dark:#0e4540;--border:#dce6e5;--red:#a12829;--red-bg:#fff0ef;--green:#16744b;--green-bg:#e9f6ee;--yellow:#775509;--yellow-bg:#fff5d7;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+button,input,select{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #198c82;outline-offset:3px}
+[hidden]{display:none!important}
+.shell{max-width:1440px;margin:auto;padding:26px 28px 56px}
+.top{background:var(--brand-dark);color:#fff}
+.nav{max-width:1440px;margin:auto;display:flex;justify-content:space-between;gap:16px;align-items:center;padding:16px 28px}
+.brand{display:flex;gap:12px;align-items:center;font-weight:760;font-size:16px}
+.brandmark{width:34px;height:34px;border:1px solid #bce4dd;border-radius:9px;display:grid;place-items:center;font-size:19px;font-weight:800;color:#dcf6ee}
+.nav-status{border:1px solid #8bb5ad;padding:5px 10px;border-radius:6px;font-size:12px;color:#d8f5eb}
+.breadcrumb{font-size:12px;color:var(--muted);margin:0 0 12px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
+h1{font-size:clamp(23px,3vw,33px);line-height:1.15;letter-spacing:-.035em;margin:0 0 8px}
+h2{margin:0;font-size:17px}
+.subtext{color:var(--muted);margin:0;max-width:800px}
+.notice{margin:20px 0 18px;padding:12px 15px;border-radius:10px;background:#fff8e5;border:1px solid #efdda1;display:flex;gap:10px;align-items:flex-start;color:#6a4e0b}
+.notice strong{font-weight:750}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 20px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;min-width:0;display:flex;flex-direction:column;text-align:left;color:var(--ink);min-height:105px}
+.kpi:not(:disabled):hover{border-color:#86aea7}
+.kpi[aria-pressed=true]{outline:2px solid var(--brand);border-color:transparent}
+.kpi .label{font-size:12px;color:var(--muted);font-weight:650}
+.kpi .num{font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-.04em;margin:5px 0 3px}
+.kpi .note{font-size:11px;color:var(--muted)}
+.kpi .red{color:var(--red)}.kpi .green{color:var(--green)}.kpi .yellow{color:var(--yellow)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;box-shadow:0 1px 3px #152f3020}
+.toolbar{padding:17px 18px;border-bottom:1px solid var(--border)}
+.filters{display:grid;grid-template-columns:1.5fr 1.2fr 1fr 1fr 1fr auto;gap:12px;align-items:end}
+.control{display:grid;gap:5px;min-width:0;font-size:12px;font-weight:680;color:#365b57}
+input,select{width:100%;height:40px;background:#fff;color:var(--ink);border:1px solid #bdceca;border-radius:8px;padding:0 10px;min-width:0}
+.secondary,.detail-btn{border:1px solid #b9ccc8;border-radius:8px;color:var(--brand-dark);background:#fff;font-weight:650;padding:10px 13px;white-space:nowrap}
+.secondary:hover,.detail-btn:hover{background:#edf6f2}
+.table-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;flex-wrap:wrap}
+.count{font-weight:700}.count small{font-weight:500;color:var(--muted);margin-left:6px}
+.legend{display:flex;gap:13px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.dot{height:9px;width:9px;border-radius:50%;display:inline-block;flex:0 0 auto}
+.dot.red{background:#b83939}.dot.green{background:#248358}.dot.yellow{background:#d3a01e}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:separate;border-spacing:0;min-width:1040px;text-align:left}
+thead th{background:#eef4f3;color:#365550;font-size:11px;font-weight:730;padding:11px 13px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);letter-spacing:.01em}
+th:first-child,td:first-child{padding-left:18px}
+td{padding:13px;border-bottom:1px solid #e6eeeb;vertical-align:top}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#f7fbfa}
+.patient{font-weight:720;white-space:nowrap}
+.small{color:var(--muted);font-size:12px;line-height:1.5;margin-top:3px;display:block}
+.factor{font-weight:700}
+.evidence{font-weight:700;white-space:normal}
+.source{font-size:11px;display:inline-block;margin-top:5px;color:#3d6b66;border:1px solid #d3e3df;padding:1px 6px;border-radius:4px}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:7px;line-height:1.35;padding:6px 8px;font-size:12px;font-weight:750}
+.badge.red{color:var(--red);background:var(--red-bg)}
+.badge.green{color:var(--green);background:var(--green-bg)}
+.badge.yellow{color:var(--yellow);background:var(--yellow-bg)}
+.quality{display:inline-block;line-height:1.35;padding:5px 7px;border-radius:5px;font-size:11px;font-weight:680;color:#366458;background:#eaf4f0}
+.quality.review{color:var(--yellow);background:var(--yellow-bg);border:1px solid #ecdca5}
+.detail-btn{padding:7px 10px;font-size:12px}
+.footer{padding:14px 18px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;display:flex;gap:14px;justify-content:space-between;align-items:center}
+.empty{text-align:center;padding:34px!important;color:var(--muted)}
+dialog{width:min(720px,calc(100vw - 28px));color:var(--ink);border:1px solid var(--border);border-radius:16px;max-height:90vh;box-shadow:0 14px 60px #12332f50;padding:0}
+dialog::backdrop{background:#102b2db0}
+.dialog-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;border-bottom:1px solid var(--border);padding:20px}
+.dialog-head h2{font-size:22px;margin:4px 0}
+.dialog-body{padding:20px}
+.dialog-status{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.evidence-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0 20px}
+.evidence-card{border:1px solid var(--border);border-radius:10px;padding:12px}
+.evidence-card h3{font-size:12px;margin:0 0 6px;color:var(--muted)}
+.evidence-card p{font-weight:700;margin:0}
+.dates{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:15px}
+.dates dt{color:var(--muted);font-size:12px}.dates dd{margin:3px 0;font-weight:650}
+.dialog-note{padding:12px;background:#f2f7f5;border-radius:8px;color:#45635d;margin:16px 0 0}
+@media(max-width:1050px){.filters{grid-template-columns:repeat(3,1fr)}.filters .secondary{height:40px}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:620px){.nav{padding:13px 16px}.shell{padding:18px 12px 36px}.brand{font-size:13px}.brandmark{width:30px;height:30px}.nav-status{font-size:10px}.head{display:block}.kpis{gap:8px}.kpi{min-height:99px;padding:12px}.filters{grid-template-columns:1fr 1fr}.filters .control:first-child{grid-column:1/-1}.toolbar{padding:13px}.table-meta{padding:11px 13px}.legend{gap:7px}.footer{align-items:flex-start;flex-direction:column}.evidence-grid{grid-template-columns:1fr}.dates{grid-template-columns:1fr}.dialog-body{padding:14px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="nav"><div class="brand"><span class="brandmark" aria-hidden="true">M</span> MATNEO · Dashboard Maternal</div><span class="nav-status">PRATINJAU FIKTIF</span></div>
+</header>
+<main class="shell">
+  <p class="breadcrumb">Pemantauan risiko kehamilan / Perkembangan faktor</p>
+  <div class="head">
+    <div><h1>Perkembangan risiko kehamilan</h1><p class="subtext">Telusuri riwayat dan bukti pemeriksaan terakhir untuk setiap faktor risiko. Warna menunjukkan bukti tercatat, bukan diagnosis atau keputusan klinis.</p></div>
+  </div>
+  <div class="notice" role="note"><strong>Pratinjau kandidat</strong><span>Semua nama, episode, wilayah, nilai, dan tanggal di halaman ini fiktif. Tidak terhubung ke BigQuery atau akun pasien.</span></div>
+  <section class="kpis" aria-label="Ringkasan episode-faktor">
+    <button type="button" class="kpi" data-card="ALL" aria-pressed="true"><span class="label">Faktor dipantau</span><span class="num" id="nAll">0</span><span class="note" id="nEpisodes">0 episode</span></button>
+    <button type="button" class="kpi" data-card="RED" aria-pressed="false"><span class="label">Bukti risiko masih ada</span><span class="num red" id="nRed">0</span><span class="note" id="nRedReview">0 perlu review sumber</span></button>
+    <button type="button" class="kpi" data-card="GREEN" aria-pressed="false"><span class="label">Bukti terbaru membaik</span><span class="num green" id="nGreen">0</span><span class="note">Lolos pengamanan kandidat</span></button>
+    <button type="button" class="kpi" data-card="YELLOW" aria-pressed="false"><span class="label">Perubahan belum pasti</span><span class="num yellow" id="nYellow">0</span><span class="note">Bukti perlu ditelaah</span></button>
+  </section>
+  <section class="panel" aria-label="Daftar perkembangan risiko">
+    <div class="toolbar">
+      <div class="filters">
+        <label class="control">Cari nama / episode<input id="search" type="search" placeholder="Cari sasaran fiktif" autocomplete="off"></label>
+        <label class="control">Faktor risiko<select id="factor"><option value="">Semua faktor</option></select></label>
+        <label class="control">Wilayah demo<select id="facility"><option value="">Semua wilayah</option></select></label>
+        <label class="control">Perkembangan<select id="color"><option value="ALL">Semua status</option><option value="RED">Bukti risiko masih ada</option><option value="GREEN">Membaik</option><option value="YELLOW">Belum pasti</option></select></label>
+        <label class="control">Review bukti<select id="review"><option value="">Semua</option><option value="YES">Perlu review</option><option value="NO">Tanpa flag review</option></select></label>
+        <button type="button" class="secondary" id="reset">Reset</button>
+      </div>
+    </div>
+    <div class="table-meta">
+      <div class="count" id="summary" aria-live="polite"></div>
+      <div class="legend" aria-label="Legenda warna"><span><i class="dot red"></i> Bukti positif</span><span><i class="dot green"></i> Membaik</span><span><i class="dot yellow"></i> Perlu kepastian</span></div>
+    </div>
+    <div class="table-wrap">
+     <table>
+       <thead><tr><th scope="col">Sasaran / wilayah</th><th scope="col">Faktor risiko</th><th scope="col">Bukti positif awal</th><th scope="col">Bukti faktor terakhir</th><th scope="col">ANC terakhir</th><th scope="col">Perkembangan</th><th scope="col">Kualitas bukti</th><th scope="col">Detail</th></tr></thead>
+       <tbody id="rows"></tbody>
+     </table>
+    </div>
+    <div class="footer"><span>Satu baris = satu episode kehamilan × satu faktor. ANC terakhir dapat berbeda dari pemeriksaan faktor terakhir.</span><span>Angka kartu mengikuti filter nama, faktor, wilayah, dan review; bukan filter warna.</span></div>
+  </section>
+</main>
+<dialog id="detail" aria-labelledby="detailTitle">
+  <header class="dialog-head"><div><p class="breadcrumb">Detail faktor risiko · data fiktif</p><h2 id="detailTitle"></h2><p class="subtext" id="detailPatient"></p></div><button id="detailClose" type="button" class="secondary" aria-label="Tutup detail">Tutup</button></header>
+  <div class="dialog-body" id="detailBody"></div>
+</dialog>
+<script>
+'use strict';
+// Synthetic fixtures only. Dates and status are supplied, never inferred by UI.
+// clinical status is not computed in this prototype.
+// Contract retains original_safety_color AND original_episode_display_status.
+const data = [
+ {id:'DEMO-001',name:'Ibu Contoh A',facility:'PKM Contoh 1',village:'Desa Contoh A',factor:'ANEMIA',first:['2026-08-08','Hb 9,2 g/dL','ePUS'],latest:['2026-11-15','Hb 12,1 g/dL','SiGizi'],lastPositive:'2026-08-08',lastNegative:'2026-11-15',anc:'2026-12-05',color:'GREEN',safety:'GREEN',quality:'NO_REVIEW_FLAG',review:false,episode:'RED_RISK_SUPPORTED',note:'Bukti negatif lebih baru dan lolos pengamanan kandidat.'},
+ {id:'DEMO-001',name:'Ibu Contoh A',facility:'PKM Contoh 1',village:'Desa Contoh A',factor:'KEK_ANC',first:['2026-08-08','LiLA 22,0 cm','SiGizi'],latest:['2026-12-05','LiLA 22,2 cm','SiGizi'],lastPositive:'2026-12-05',lastNegative:null,anc:'2026-12-05',color:'RED',safety:'RED',quality:'NO_REVIEW_FLAG',review:false,episode:'RED_RISK_SUPPORTED',note:'Bukti risiko masih didukung catatan terbaru.'},
+ {id:'DEMO-002',name:'Ibu Contoh B',facility:'PKM Contoh 2',village:'Desa Contoh B',factor:'ANEMIA',first:['2026-09-12','Hb 9,8 g/dL','SiGizi'],latest:['2026-12-18','Hb 9,5 g/dL','ePUS'],lastPositive:'2026-12-18',lastNegative:null,anc:'2026-12-19',color:'RED',safety:'RED',quality:'NO_REVIEW_FLAG',review:false,episode:'RED_RISK_SUPPORTED',note:'Bukti terakhir masih positif.'},
+ {id:'DEMO-003',name:'Ibu Contoh C',facility:'PKM Contoh 1',village:'Desa Contoh A',factor:'ANEMIA',first:['2026-10-20','Hb 10,1 g/dL','ePUS'],latest:['2026-10-20','Hb 10,1 g/dL','ePUS'],lastPositive:'2026-10-20',lastNegative:null,anc:'2026-12-18',color:'RED',safety:'RED',quality:'NO_REVIEW_FLAG',review:false,episode:'RED_RISK_SUPPORTED',note:'Belum ada pemeriksaan Hb ulang yang tercatat.'},
+ {id:'DEMO-004',name:'Ibu Contoh D',facility:'PKM Contoh 2',village:'Desa Contoh C',factor:'HYPERTENSION',first:['2026-10-15','TD 150/95 mmHg','ePUS'],latest:['2026-12-13','TD 120/80; 152/94 mmHg','ePUS + SiGizi'],lastPositive:'2026-12-13',lastNegative:'2026-12-13',anc:'2026-12-13',color:'YELLOW',safety:'YELLOW',quality:'FACTOR_EVIDENCE_CONFLICT',review:true,episode:'YELLOW_REVIEW_OR_HISTORY',note:'Bukti pemeriksaan berbeda pada tanggal yang sama; tidak otomatis membaik.'},
+ {id:'DEMO-005',name:'Ibu Contoh E',facility:'PKM Contoh 1',village:'Desa Contoh D',factor:'ANEMIA',first:['2026-09-02','Hb 10,0 g/dL','SiGizi'],latest:['2026-12-17','Hb 9,7 g/dL','SiGizi'],lastPositive:'2026-12-17',lastNegative:null,anc:'2026-12-17',color:'RED',safety:'YELLOW',quality:'SOURCE_REVIEW_ONLY',review:true,episode:'RED_RISK_SUPPORTED',note:'Bukti terakhir positif, tetapi sumber memerlukan verifikasi.'},
+ {id:'DEMO-006',name:'Ibu Contoh F',facility:'PKM Contoh 2',village:'Desa Contoh B',factor:'HYPERTENSION',first:['2026-08-19','TD 148/94 mmHg','ePUS'],latest:['2026-12-18','TD 120/80 mmHg','SiGizi'],lastPositive:'2026-08-19',lastNegative:'2026-12-18',anc:'2026-12-18',color:'YELLOW',safety:'YELLOW',quality:'SOURCE_REVIEW_ONLY',review:true,episode:'YELLOW_REVIEW_OR_HISTORY',note:'Bukti negatif lebih baru, tetapi sumber belum terverifikasi. Tetap kuning.'},
+ {id:'DEMO-007',name:'Ibu Contoh G',facility:'PKM Contoh 1',village:'Desa Contoh D',factor:'KEK_ANC',first:null,latest:null,lastPositive:null,lastNegative:null,baselineDate:'2026-08-16',anc:'2026-12-10',color:'YELLOW',safety:'YELLOW',quality:'HISTORY_LOSS',review:true,episode:'YELLOW_REVIEW_OR_HISTORY',note:'Riwayat positif baseline ada; bukti faktor pada kandidat belum dapat ditelusuri. Tidak boleh dianggap normal.'},
+ {id:'DEMO-008',name:'Ibu Contoh H',facility:'PKM Contoh 2',village:'Desa Contoh C',factor:'HYPERTENSION',first:['2026-09-07','TD 145/90 mmHg','ePUS'],latest:['2026-12-19','TD 118/78 mmHg','ePUS'],lastPositive:'2026-09-07',lastNegative:'2026-12-19',anc:'2026-12-19',color:'GREEN',safety:'GREEN',quality:'NO_REVIEW_FLAG',review:false,episode:'GREEN_TRACKED_FACTORS_IMPROVED',note:'Bukti negatif lebih baru dan lolos pengamanan kandidat.'},
+ {id:'DEMO-009',name:'Ibu Contoh I',facility:'PKM Contoh 1',village:'Desa Contoh A',factor:'NON_CEPHALIC_36W_PLUS_RECORDED',first:['2026-12-01','Presentasi non-sefalik','SiGizi'],latest:['2026-12-14','Presentasi non-sefalik','SiGizi'],lastPositive:'2026-12-14',lastNegative:null,anc:'2026-12-14',color:'RED',safety:'YELLOW',quality:'SOURCE_REVIEW_ONLY',review:true,episode:'RED_RISK_SUPPORTED',note:'Catatan presentasi terakhir masih positif; verifikasi sumber diperlukan.'},
+ {id:'DEMO-010',name:'Ibu Contoh J',facility:'PKM Contoh 2',village:'Desa Contoh B',factor:'KEK_REGISTRATION_PROVISIONAL',first:null,latest:null,lastPositive:null,lastNegative:null,anc:'2026-12-11',color:'YELLOW',safety:'YELLOW',quality:'HISTORY_CONTEXT_OR_INSUFFICIENT_EVIDENCE',review:true,episode:'YELLOW_REVIEW_OR_HISTORY',note:'Faktor registrasi bersifat provisional; tidak ada tanggal pengukuran ulang yang dapat memastikan perbaikan.'}
+];
+const labels={ANEMIA:'Anemia',HYPERTENSION:'Hipertensi',KEK_ANC:'KEK (ANC)',NON_CEPHALIC_36W_PLUS_RECORDED:'Non-sefalik ≥36 minggu',KEK_REGISTRATION_PROVISIONAL:'KEK registrasi'};
+const qualityLabels={NO_REVIEW_FLAG:'Tidak ada flag review',SOURCE_REVIEW_ONLY:'Review sumber',FACTOR_EVIDENCE_CONFLICT:'Konflik bukti',HISTORY_LOSS:'Riwayat perlu rekonsiliasi',HISTORY_CONTEXT_OR_INSUFFICIENT_EVIDENCE:'Bukti belum memadai',EPISODE_OR_DATE_HOLD:'Review episode/tanggal'};
+const episodeLabels={RED_RISK_SUPPORTED:'Bukti risiko episode masih didukung',GREEN_TRACKED_FACTORS_IMPROVED:'Faktor yang dipantau membaik',YELLOW_REVIEW_OR_HISTORY:'Episode perlu review / riwayat',GREY_NO_HISTORICAL_FACTOR_TO_TRACK:'Tidak ada faktor historis yang ditelusuri'};
+const colorLabels={RED:'Bukti risiko masih ada',GREEN:'Membaik',YELLOW:'Belum dapat dipastikan'};
+const byId=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined&&text!==null)node.textContent=String(text);if(cls)node.className=cls;return node};
+function fmtDate(value){if(!value)return 'Belum tercatat';const d=new Date(value+'T12:00:00Z');return new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(d)}
+function add(parent,...children){children.forEach(child=>parent.appendChild(child));return parent}
+function makeBadge(r){const n=el('span',null,'badge '+r.color.toLowerCase());add(n,el('i',null,'dot '+r.color.toLowerCase()),el('span',colorLabels[r.color]));return n}
+function makeQuality(r){return el('span',qualityLabels[r.quality]||'Perlu review','quality'+(r.review?' review':''))}
+function evidenceCell(r,record,isFirst){const td=el('td');if(record){add(td,el('div',record[1],'evidence'),el('span',fmtDate(record[0]),'small'),el('span',record[2],'source'))}
+ else if(isFirst&&r.baselineDate){add(td,el('div','Bukti positif baseline','evidence'),el('span',fmtDate(r.baselineDate),'small'),el('span','Nilai belum terverifikasi di kandidat','small'))}
+ else{add(td,el('div','Belum tercatat','small'))}
+ if(!isFirst&&record&&r.color==='RED'&&r.first&&record[0]===r.first[0])add(td,el('span','Belum ada bukti ulang tercatat','small'));
+ return td}
+function optionList(id,items){for(const [value,title] of items){const o=el('option',title);o.value=value;byId(id).appendChild(o)}}
+optionList('factor',Object.entries(labels));
+optionList('facility',[...new Set(data.map(r=>r.facility))].sort().map(x=>[x,x]));
+function baseFiltered(){
+ const term=byId('search').value.trim().toLowerCase(),factor=byId('factor').value,facility=byId('facility').value,review=byId('review').value;
+ return data.filter(r=>(!term||[r.name,r.id].some(x=>x.toLowerCase().includes(term)))&&(!factor||r.factor===factor)&&(!facility||r.facility===facility)&&(!review||((review==='YES')===r.review)));
+}
+function render(){
+ const base=baseFiltered(),selected=byId('color').value;
+ const n=c=>base.filter(x=>x.color===c).length;
+ byId('nAll').textContent=base.length;
+ byId('nEpisodes').textContent=new Set(base.map(x=>x.id)).size+' episode fiktif';
+ byId('nRed').textContent=n('RED');byId('nGreen').textContent=n('GREEN');byId('nYellow').textContent=n('YELLOW');
+ byId('nRedReview').textContent=base.filter(x=>x.color==='RED'&&x.review).length+' perlu review';
+ document.querySelectorAll('[data-card]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.card===selected)));
+ const visible=base.filter(r=>selected==='ALL'||r.color===selected);
+ byId('summary').replaceChildren(el('span',visible.length+' baris'),el('small','· '+new Set(visible.map(x=>x.id)).size+' episode fiktif'));
+ const rows=byId('rows');rows.replaceChildren();
+ if(visible.length===0){const cell=el('td','Tidak ada sasaran yang cocok dengan filter.','empty');cell.colSpan=8;add(rows,add(el('tr'),cell));return}
+ for(const r of visible){const tr=el('tr');
+  const who=add(el('td'),el('div',r.name,'patient'),el('span',r.facility+' · '+r.village,'small'),el('span',r.id,'small'));
+  const factor=add(el('td'),el('span',labels[r.factor],'factor'));
+  const latest=add(el('td'),el('span',fmtDate(r.anc),'evidence'));
+  const status=add(el('td'),makeBadge(r),el('span',r.note,'small'));
+  const quality=add(el('td'),makeQuality(r));
+  const detail=el('button','Detail','detail-btn');detail.type='button';detail.setAttribute('aria-label','Detail '+r.name+' '+labels[r.factor]);detail.addEventListener('click',()=>showDetail(r));
+  add(tr,who,factor,evidenceCell(r,r.first,true),evidenceCell(r,r.latest,false),latest,status,quality,add(el('td'),detail));add(rows,tr);
+ }
+}
+function showDetail(r){
+ byId('detailTitle').textContent=labels[r.factor];byId('detailPatient').textContent=r.name+' · '+r.id+' · '+r.facility;
+ const body=byId('detailBody');body.replaceChildren();
+ add(body,add(el('div',null,'dialog-status'),makeBadge(r),makeQuality(r)));
+ const box=el('div',null,'evidence-grid');
+ for(const [title,record,baseline] of [['Bukti positif awal',r.first,r.baselineDate],['Bukti faktor terakhir',r.latest,null]]){
+  const card=add(el('div',null,'evidence-card'),el('h3',title));
+  if(record)add(card,el('p',record[1]),el('span',fmtDate(record[0])+' · '+record[2],'small'));
+  else if(baseline)add(card,el('p','Bukti positif baseline'),el('span',fmtDate(baseline)+' · nilai kandidat belum tersedia','small'));
+  else add(card,el('p','Belum tercatat'));
+  add(box,card);
+ }
+ add(body,box);
+ const d=el('dl',null,'dates');
+ for(const [label,val] of [['Positif terakhir',fmtDate(r.lastPositive)],['Negatif terakhir',fmtDate(r.lastNegative)],['ANC terakhir',fmtDate(r.anc)],['Status episode kandidat (asli)',episodeLabels[r.episode]],['Status pengamanan faktor asli',colorLabels[r.safety]],['Review bukti',r.review?'Ya — perlu penelaahan':'Tidak ada flag pada kandidat']]){
+  add(d,add(el('div'),el('dt',label),el('dd',val)));
+ }
+ add(body,d,el('p',r.note,'dialog-note'),el('p','Warna pada satu faktor tidak menyatakan bahwa seluruh kehamilan bebas risiko. Tidak ada tindakan klinis atau publikasi yang dibuat dari pratinjau ini.','small'));
+ const dialog=byId('detail');if(!dialog.open)dialog.showModal();
+}
+for(const id of ['factor','facility','color','review'])byId(id).addEventListener('change',render);
+byId('search').addEventListener('input',render);
+byId('reset').addEventListener('click',()=>{byId('search').value='';byId('factor').value='';byId('facility').value='';byId('color').value='ALL';byId('review').value='';render()});
+document.querySelectorAll('[data-card]').forEach(b=>b.addEventListener('click',()=>{byId('color').value=b.dataset.card;render()}));
+byId('detailClose').addEventListener('click',()=>byId('detail').close());
+render();
+</script>
+</body>
+</html>
