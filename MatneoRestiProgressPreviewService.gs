@@ -29,15 +29,40 @@ function lbrRestiProgressPkmLabelSql_(expr) {
 
 
 function lbrRestiProgressAllowed_(actor) {
-  // A separate explicit email allowlist is required, even for registry admins.
-  // This is development preview, not a general clinical permission or rollout.
-  if (!actor || actor.role !== MATNEO_V2_ROLES.ADMIN ||
-      actor.canViewClinicalDetail !== true || typeof PropertiesService === 'undefined') return false;
+  // The preview must be explicitly enabled in the isolated development
+  // project. Registry and verified scopes, not properties, confer authority.
+  if (!actor || !actor.email || typeof PropertiesService === 'undefined') return false;
   const properties = PropertiesService.getScriptProperties();
   if (String(properties.getProperty('LBR_RESTI_PROGRESS_DEV_PREVIEW') || '') !== 'true') return false;
   const emails = String(properties.getProperty('LBR_RESTI_PROGRESS_PREVIEW_EMAILS') || '')
     .split(',').map(function(value) { return value.trim().toLowerCase(); }).filter(Boolean);
-  return emails.indexOf(String(actor.email || '').trim().toLowerCase()) !== -1;
+  const listed = emails.indexOf(String(actor.email).trim().toLowerCase()) !== -1;
+  if (actor.role === MATNEO_V2_ROLES.ADMIN) {
+    return actor.canViewClinicalDetail === true && listed;
+  }
+  // Scope access follows the existing LBR BNBA role contract. For scoped
+  // accounts canViewClinicalDetail is a county-wide flag, not an expansion
+  // of geographic authority. The separate scoped rollout is opt-in.
+  const mode = String(properties.getProperty('LBR_RESTI_PROGRESS_SCOPED_MODE') || '').trim();
+  if (mode !== 'ALL_VERIFIED' && !(mode === 'ALLOWLIST' && listed)) return false;
+  if (!Array.isArray(actor.scopes)) return false;
+  if (actor.role === MATNEO_V2_ROLES.PUSKESMAS) return lbrFacilityScopes_(actor).length > 0;
+  if (actor.role === MATNEO_V2_ROLES.BIDAN) return lbrBidanScopes_(actor).length > 0;
+  return false;
+}
+
+function lbrRestiProgressGeoWhere_(actor, params) {
+  const where = lbrScopeWhere_(actor, lbrNormalizeFilters_({}), params);
+  if (actor.role !== MATNEO_V2_ROLES.PUSKESMAS) return where;
+  // Retain the existing verified multi-bidan fallback only when there is no
+  // contradictory definitive Puskesmas. Exact definitive assignments have
+  // priority; the canonical presentation labels are never used as authority.
+  const keys = lbrFacilityScopes_(actor).map(function(_, index) {
+    return '@lbr_facility_' + index;
+  });
+  if (!keys.length) throw matneoClientError_('Scope Puskesmas terverifikasi tidak tersedia.', 'VERIFIED_SCOPE_REQUIRED');
+  return '(' + where + ') AND (d.puskesmas_penanggung_jawab IS NULL OR ' +
+    'd.puskesmas_penanggung_jawab IN (' + keys.join(', ') + '))';
 }
 
 function getLbrRestiProgressAccess(token) {
@@ -77,10 +102,10 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       toBQParam_('pr_pkm','STRING',f.puskesmas), toBQParam_('pr_search','STRING',f.search),
       toBQParam_('pr_limit','INT64',pagination.pageSize), toBQParam_('pr_offset','INT64',pagination.offset)
     ];
-    // Use the existing verified responsibility rule for the per-Puskesmas
-    // grouping. The pilot is admin-only, but still uses the existing actor
-    // and scope predicate. Do not use candidate labels as authority.
-    const where = lbrScopeWhere_(actor, lbrNormalizeFilters_({}), params);
+    // User filters can only narrow the already authorized episode list.
+    // No client-supplied Puskesmas, desa, bidan or label can grant scope.
+    const where = lbrRestiProgressGeoWhere_(actor, params);
+    const countyPreview = actor.role === MATNEO_V2_ROLES.ADMIN;
     const candidate = '`' + MATNEO_V2_CONFIG.PROJECT_ID + '.' +
       MATNEO_V2_CONFIG.DATASET_ID + '.' + LBR_RESTI_PROGRESS_CANDIDATE_VIEW_ + '`';
     const geoPkmRaw = "COALESCE(NULLIF(TRIM(" + lbrOperationalPuskesmasSql_('d') +
@@ -91,7 +116,12 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     // Single statement snapshot: metadata, facility groups, KPI and paged
     // results agree even if the candidate refresh commits between requests.
     // No patient identity or internal encounter keys come from candidate tables.
+    // Global membership checks are identifier-only, internal QA. For a
+    // regional user a zero-row scope is legitimate; it must never be
+    // replaced by a county-wide result. Global counts never leave the server.
     const sql = 'WITH progress AS (SELECT * FROM ' + candidate + '), ' +
+      'geo_membership AS (SELECT pregnancy_episode_id, COUNT(*) AS match_count FROM ' +
+      getMatneoTablePath_('HIGH_RISK_DASHBOARD') + ' GROUP BY pregnancy_episode_id), ' +
       'geo AS (SELECT d.pregnancy_episode_id, d.nama_ibu, ' +
       matneoMaskedIdentifierSql_('d.nik') + ' AS nik_display, ' +
       geoPkm + ' AS puskesmas, ' + geoDesa + ' AS desa FROM ' +
@@ -107,7 +137,9 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       "selected AS (SELECT * FROM base WHERE @pr_color='' OR evidence_presentation_color=@pr_color) " +
       'SELECT (SELECT COUNT(*) FROM progress) AS source_factor_count, ' +
       ' (SELECT COUNT(DISTINCT TO_JSON_STRING(STRUCT(pregnancy_episode_id,factor_code))) FROM progress) AS unique_factor_count, ' +
+      ' (SELECT COUNT(*) FROM progress p JOIN geo_membership m USING(pregnancy_episode_id) WHERE m.match_count=1) AS mapped_factor_count, ' +
       ' (SELECT COUNT(*) FROM joined) AS scoped_factor_count, ' +
+      ' (SELECT COUNT(DISTINCT TO_JSON_STRING(STRUCT(pregnancy_episode_id,factor_code))) FROM joined) AS scoped_unique_factor_count, ' +
       ' (SELECT COUNT(DISTINCT candidate_run_id) FROM progress) AS run_count, ' +
       ' (SELECT COUNTIF((evidence_presentation_color=\'GREEN\') IS DISTINCT FROM (original_safety_color=\'GREEN\') ' +
       ' OR evidence_presentation_color IS NULL OR evidence_presentation_color NOT IN (\'RED\',\'GREEN\',\'YELLOW\') ' +
@@ -117,7 +149,9 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       '(original_safety_color=\'YELLOW\' AND evidence_presentation_color=\'RED\' AND source_review_positive_highlight AND review_required AND evidence_quality_status=\'SOURCE_REVIEW_ONLY\')) ' +
       ' FROM progress) AS display_violations, ' +
       ' (SELECT AS STRUCT ANY_VALUE(candidate_run_id) AS candidate_run_id, ' +
-      ' ANY_VALUE(snapshot_qa_completed_at) AS assessed_at, ANY_VALUE(candidate_latest_anc) AS latest_anc, ' +
+      ' ANY_VALUE(snapshot_qa_completed_at) AS assessed_at, ' +
+      (countyPreview ? ' ANY_VALUE(candidate_latest_anc) AS latest_anc, ' :
+        ' (SELECT MAX(last_anc_date) FROM joined) AS latest_anc, ') +
       ' ANY_VALUE(publication_status) AS publication_status, ANY_VALUE(release_review_status) AS release_review_status, ' +
       ' ANY_VALUE(observed_cohort_release_status) AS cohort_release_status FROM progress) AS snapshot, ' +
       ' (SELECT AS STRUCT COUNT(*) AS factors,COUNT(DISTINCT pregnancy_episode_id) AS episodes, ' +
@@ -142,9 +176,20 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       allowRestiProgressPreview: true, maxRows: 1, useQueryCache: false
     });
     const data = results.length === 1 ? results[0] : null;
-    if (!data || Number(data.source_factor_count) <= 0 ||
-        Number(data.source_factor_count) !== Number(data.unique_factor_count) ||
-        Number(data.source_factor_count) !== Number(data.scoped_factor_count) ||
+    const sourceCount = data && Number(data.source_factor_count);
+    const scopedCount = data && Number(data.scoped_factor_count);
+    const selectedCount = data && Number(data.total);
+    const selectedEpisodes = data && Number(data.total_episodes);
+    if (!data || !Number.isSafeInteger(sourceCount) || sourceCount <= 0 ||
+        sourceCount !== Number(data.unique_factor_count) ||
+        sourceCount !== Number(data.mapped_factor_count) ||
+        !Number.isSafeInteger(scopedCount) || scopedCount < 0 || scopedCount > sourceCount ||
+        scopedCount !== Number(data.scoped_unique_factor_count) ||
+        (countyPreview && scopedCount !== sourceCount) ||
+        !Number.isSafeInteger(selectedCount) || selectedCount < 0 || selectedCount > scopedCount ||
+        !Number.isSafeInteger(selectedEpisodes) || selectedEpisodes < 0 || selectedEpisodes > selectedCount ||
+        !Array.isArray(data.rows) || data.rows.length > pagination.pageSize ||
+        data.rows.length > selectedCount ||
         Number(data.run_count) !== 1 || Number(data.display_violations) !== 0 ||
         !data.snapshot || data.snapshot.publication_status !== 'CANDIDATE_ONLY_NOT_PUBLISHED') {
       throw matneoClientError_('Pratinjau kandidat belum memenuhi pemeriksaan keanggotaan atau kualitas.', 'RESTI_PREVIEW_HOLD');
@@ -155,7 +200,9 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       { resultCount: (data.rows || []).length });
     return { snapshot: data.snapshot, summary: data.summary, rows: data.rows || [],
       facilities: data.facilities || [], factors: data.factors || [],
-      total: Number(data.total), totalEpisodes: Number(data.total_episodes),
+      total: selectedCount, totalEpisodes: selectedEpisodes,
+      scopeMode: countyPreview ? 'KABUPATEN' :
+        actor.role === MATNEO_V2_ROLES.PUSKESMAS ? 'PUSKESMAS' : 'BIDAN_DESA',
       page: pagination.page, pageSize: pagination.pageSize };
   });
 }
