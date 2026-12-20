@@ -1,6 +1,6 @@
 <script>
-  // All preview data stays in the active page; no local persistence/export.
-  const RestiProgressState = { epoch: 0, accessId: 0, page: 1, pageSize: 50, open: false, allowed: false };
+  // No local persistence; a CSV is downloaded only on an explicit request.
+  const RestiProgressState = { epoch: 0, accessId: 0, page: 1, pageSize: 50, open: false, allowed: false, exportContext: null };
   const rpDefaultScope = '01_KANDIDAT_AKTIF_SEBELUM_HPL';
   const rpEl = id => document.getElementById(id);
   const rpDate = value => value ? String(value).slice(0,10) : 'Belum tercatat';
@@ -26,6 +26,10 @@
     ['rpState','rpSnapshot','rpCount','rpPage'].forEach(id => rpEl(id).textContent = '');
     if (rpEl('rpDetail').open) rpEl('rpDetail').close();
     rpEl('rpPrev').disabled = rpEl('rpNext').disabled = true;
+    RestiProgressState.exportContext = null;
+    rpEl('rpExport').disabled = true;
+    rpEl('rpExport').textContent = 'Export CSV';
+    rpEl('rpExportState').textContent = '';
   }
   function rpResetFilters() {
     rpEl('rpScope').value = rpDefaultScope;
@@ -140,6 +144,10 @@
     rpEl('rpPrev').disabled = data.page <= 1;
     rpEl('rpNext').disabled = data.page * data.pageSize >= data.total;
     rpEl('rpState').textContent = data.total ? '' : 'Tidak ada faktor sesuai filter dalam cakupan izin Anda.';
+    RestiProgressState.exportContext = {filters: {...filters}, runId:ss.candidate_run_id,
+      total:Number(data.total), scopeMode:data.scopeMode};
+    rpEl('rpExport').disabled = !ss.candidate_run_id || !data.total;
+
   }
   async function rpLoad() {
     if (!RestiProgressState.open || !RestiProgressState.allowed || !AppState.token) return;
@@ -154,6 +162,51 @@
       rpClear(); rpEl('rpState').textContent='Data kandidat tidak tersedia atau pemeriksaan integritas belum lulus. Hubungi administrator.';
     }
   }
+  async function rpExportCsv() {
+    const context = RestiProgressState.exportContext;
+    if (!AppState.token || !RestiProgressState.allowed || !RestiProgressState.open || !context) return;
+    const status = rpEl('rpExportState'), button = rpEl('rpExport');
+    if (button.disabled) return;
+    if (JSON.stringify(rpFilters()) !== JSON.stringify(context.filters)) {
+      status.textContent = 'Filter belum diterapkan. Klik Tampilkan terlebih dahulu.'; return;
+    }
+    if (context.scopeMode === 'KABUPATEN' && !context.filters.puskesmas) {
+      status.textContent = 'Pilih satu Puskesmas sebelum ekspor CSV.'; return;
+    }
+    if (context.total > 5000) {
+      status.textContent = 'Lebih dari 5.000 baris. Persempit filter sebelum ekspor.'; return;
+    }
+    const token = AppState.token, epoch = RestiProgressState.epoch;
+    const stillCurrent = () => token === AppState.token && epoch === RestiProgressState.epoch &&
+      RestiProgressState.open && RestiProgressState.allowed && RestiProgressState.exportContext === context;
+    button.disabled = true; button.textContent = 'Menyiapkan CSV…';
+    status.textContent = 'Menyiapkan ' + rpNum(context.total) + ' baris kandidat…';
+    try {
+      const data = await callServer('getLbrRestiProgressExport',token,context.filters,context.runId,context.total);
+      if (!stillCurrent()) return;
+      if (JSON.stringify(rpFilters()) !== JSON.stringify(context.filters)) {
+        status.textContent = 'Filter berubah. Klik Tampilkan dan ekspor kembali.'; return;
+      }
+      if (!data || data.total !== context.total || data.candidateRunId !== context.runId ||
+          typeof data.csv !== 'string' || !data.csv) {
+        throw Error('Ekspor tidak lengkap. Klik Tampilkan, lalu coba kembali.');
+      }
+      const blob = new Blob(['\ufeff',data.csv], {type:'text/csv;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const area = (context.filters.puskesmas || context.scopeMode || 'cakupan-izin')
+        .replace(/[^a-zA-Z0-9_-]+/g,'-').toLowerCase();
+      link.href = url;
+      link.download = 'resti-kandidat-' + area + '-' + new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Makassar'}).replace(/[^0-9-]/g,'-') + '.csv';
+      document.body.appendChild(link);
+      try { link.click(); } finally { link.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
+      status.textContent = rpNum(data.total) + ' baris siap diimpor ke Google Sheets.';
+    } catch (error) {
+      if (stillCurrent()) status.textContent = (error && error.message) || 'Ekspor CSV gagal disiapkan.';
+    } finally {
+      if (stillCurrent()) { button.disabled = false; button.textContent = 'Export CSV'; }
+    }
+  }
   document.addEventListener('DOMContentLoaded',()=>{
     rpEl('lbrRestiProgressOpen').addEventListener('click',()=>{
       if (!RestiProgressState.allowed) return;
@@ -165,6 +218,7 @@
       rpEl('lbrRestiProgressPanel').hidden=true;rpEl('lbrRestiLegacyContainer').hidden=false;
       rpEl('lbrRestiProgressOpen').hidden=!RestiProgressState.allowed;
     });
+    rpEl('rpExport').addEventListener('click',rpExportCsv);
     rpEl('rpRefresh').addEventListener('click',()=>{RestiProgressState.page=1;rpLoad();});
     rpEl('rpReset').addEventListener('click',()=>{rpResetFilters();rpLoad();});
     rpEl('rpScope').addEventListener('change',()=>{rpOptionList('rpPkm','Semua dalam cakupan izin',[],'');rpOptionList('rpFactor','Semua faktor',[],'');RestiProgressState.page=1;rpLoad();});

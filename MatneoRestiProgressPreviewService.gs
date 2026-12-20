@@ -96,6 +96,16 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     lbrRequireBnba_(actor);
     const f = lbrRestiProgressFilters_(rawFilters);
     const pagination = matneoPageRequest_(page, pageSize);
+    const data = lbrRestiProgressData_(actor, f, pagination, false);
+    logMatneoAccess_(actor, 'LBR_RESTI_PROGRESS_PREVIEW', 'EPISODE_FACTOR_LIST', null,
+      { resultCount: data.rows.length });
+    return data;
+  });
+}
+
+// Private shared query: the export cannot bypass any of the preview scope or
+// candidate-integrity checks. Callers must authenticate before entering here.
+function lbrRestiProgressData_(actor, f, pagination, forExport) {
     const params = [
       toBQParam_('pr_scope','STRING',f.scope), toBQParam_('pr_color','STRING',f.color),
       toBQParam_('pr_review','STRING',f.review), toBQParam_('pr_factor','STRING',f.factor),
@@ -165,7 +175,8 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       "COUNTIF(evidence_presentation_color='YELLOW') AS yellow,COUNTIF(review_required) AS review " +
       'FROM scope_rows GROUP BY puskesmas ORDER BY puskesmas LIMIT 500) AS facilities, ' +
       ' ARRAY(SELECT DISTINCT factor_code FROM scope_rows ORDER BY factor_code LIMIT 100) AS factors, ' +
-      ' ARRAY(SELECT AS STRUCT nama_ibu,nik_display,puskesmas,desa,factor_code,baseline_scope,status_kehamilan,hpht,hpl,last_anc_date, ' +
+      ' ARRAY(SELECT AS STRUCT ' + (forExport ? 'pregnancy_episode_id,' : '') +
+      'nama_ibu,nik_display,puskesmas,desa,factor_code,baseline_scope,status_kehamilan,hpht,hpl,last_anc_date, ' +
       'first_positive_date,last_positive_date,last_negative_date,last_evidence_date,baseline_last_positive_date,baseline_last_negative_date, ' +
       'first_evidence_count,latest_evidence_count,first_positive_values,latest_values,registration_lila_cm,registration_lila_status, ' +
       'candidate_factor_status,evidence_direction,evidence_quality_status,quality_label,evidence_presentation_color, ' +
@@ -175,7 +186,8 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     // ROWS is reserved by GoogleSQL. Only the SQL alias changes; the public
     // response still exposes the existing JSON field rows.
     const results = queryMatneoObjects_(sql, params, {
-      allowRestiProgressPreview: true, maxRows: 1, useQueryCache: false
+      allowRestiProgressPreview: true, maxRows: 1, useQueryCache: false,
+      timeoutMs: forExport ? 120000 : MATNEO_V2_CONFIG.QUERY_TIMEOUT_MS
     });
     const data = results.length === 1 ? results[0] : null;
     const sourceCount = data && Number(data.source_factor_count);
@@ -206,20 +218,125 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     }
     if (failedChecks.length) {
       console.warn(JSON.stringify({
-        severity: 'WARNING', component: 'matneo_v2', operation: 'getLbrRestiProgressPreview',
+        severity: 'WARNING', component: 'matneo_v2', operation: forExport ? 'getLbrRestiProgressExport' : 'getLbrRestiProgressPreview',
         checks: failedChecks
       }));
       throw matneoClientError_('Pratinjau kandidat belum memenuhi pemeriksaan keanggotaan atau kualitas.', 'RESTI_PREVIEW_HOLD');
     }
-    // No unmasked identifiers, raw clinical JSON or internal encounter IDs
-    // are returned by the SELECT. Audit without patient or search text.
-    logMatneoAccess_(actor, 'LBR_RESTI_PROGRESS_PREVIEW', 'EPISODE_FACTOR_LIST', null,
-      { resultCount: (data.result_rows || []).length });
+    // No full NIK, raw clinical JSON or encounter IDs are returned.
     return { snapshot: data.snapshot, summary: data.summary, rows: data.result_rows || [],
       facilities: data.facilities || [], factors: data.factors || [],
       total: selectedCount, totalEpisodes: selectedEpisodes,
       scopeMode: countyPreview ? 'KABUPATEN' :
         actor.role === MATNEO_V2_ROLES.PUSKESMAS ? 'PUSKESMAS' : 'BIDAN_DESA',
       page: pagination.page, pageSize: pagination.pageSize };
+}
+
+const LBR_RESTI_EXPORT_MAX_ROWS_ = 5000;
+const LBR_RESTI_EXPORT_MAX_CHARS_ = 3000000;
+
+// Only the authenticated user can download. This creates no Drive file and
+// grants no IAM permissions or access to another user's geography.
+function getLbrRestiProgressExport(token, rawFilters, expectedRunId, expectedTotal) {
+  return runMatneoOperation_('getLbrRestiProgressExport', function() {
+    const actor = lbrActor_(token);
+    if (!lbrRestiProgressAllowed_(actor)) {
+      throw matneoClientError_('Pratinjau RESTI belum diizinkan untuk akun ini.', 'RESTI_PREVIEW_DENIED');
+    }
+    lbrRequireBnba_(actor);
+    const f = lbrRestiProgressFilters_(rawFilters);
+    if (actor.role === MATNEO_V2_ROLES.ADMIN && !f.puskesmas) {
+      throw matneoClientError_('Pilih satu Puskesmas sebelum ekspor CSV.', 'RESTI_EXPORT_PKM_REQUIRED');
+    }
+    const runId = normalizeMatneoText_(expectedRunId, 'Snapshot kandidat', 128);
+    const total = Number(expectedTotal);
+    if (!runId || !Number.isSafeInteger(total) || total < 1) {
+      throw matneoClientError_('Tampilkan hasil filter sebelum ekspor CSV.', 'RESTI_EXPORT_REFRESH_REQUIRED');
+    }
+    if (total > LBR_RESTI_EXPORT_MAX_ROWS_) {
+      throw matneoClientError_('Maksimal 5.000 baris per CSV. Persempit filter Puskesmas atau faktor risiko.', 'RESTI_EXPORT_LIMIT');
+    }
+    // One query, one snapshot, all selected rows. The limit comes from the
+    // loaded count, not the current page. Count/run mismatch fails closed.
+    const data = lbrRestiProgressData_(actor, f, {page:1,pageSize:total,offset:0}, true);
+    if (!data.snapshot || data.snapshot.candidate_run_id !== runId ||
+        data.total !== total || data.rows.length !== total) {
+      throw matneoClientError_('Data berubah atau belum lengkap. Klik Tampilkan kembali sebelum ekspor.', 'RESTI_EXPORT_SNAPSHOT_MISMATCH');
+    }
+    if (data.rows.some(function(row) { return !row.pregnancy_episode_id || !row.factor_code; }) ||
+        new Set(data.rows.map(function(row) {
+          return JSON.stringify([row.pregnancy_episode_id,row.factor_code]);
+        })).size !== total) {
+      throw matneoClientError_('Integritas baris ekspor belum lulus. Hubungi administrator.', 'RESTI_EXPORT_MEMBERSHIP');
+    }
+    const csv = lbrRestiProgressCsv_(data.rows, data.snapshot);
+    if (csv.length > LBR_RESTI_EXPORT_MAX_CHARS_) {
+      throw matneoClientError_('Isi CSV terlalu besar. Persempit filter sebelum ekspor.', 'RESTI_EXPORT_SIZE');
+    }
+    logMatneoAccess_(actor, 'LBR_RESTI_PROGRESS_EXPORT_CSV', 'EPISODE_FACTOR_LIST', null,
+      { resultCount: total });
+    return {csv:csv,total:total,candidateRunId:runId};
   });
+}
+
+function lbrRestiCsvCell_(value) {
+  let text = value == null ? '' : String(value);
+  // All fields quoted; never let source text become a spreadsheet formula.
+  if (typeof value !== 'number' &&
+      (/^[\s\x00-\x1f\x7f\uFEFF]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text))) {
+    text = "'" + text;
+  }
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
+function lbrRestiCsvSources_(values) {
+  return Array.from(new Set((values || []).map(function(v) {
+    return v.source_system || 'SUMBER_LAIN';
+  }))).join(' | ');
+}
+
+function lbrRestiCsvEvidence_(values) {
+  // Keep source and value paired; simultaneous differing results are retained.
+  return (values || []).map(function(v) {
+    const status = v.within_encounter_conflict || (v.positive && v.negative) ? 'KONFLIK' :
+      v.positive ? 'INDIKASI RISIKO' : v.negative ? 'BUKTI NEGATIF' : 'TIDAK PASTI';
+    return (v.source_system || 'SUMBER_LAIN') + ': ' + (v.value_text || 'Nilai ukur tidak tersedia') +
+      ' [' + status + (v.source_review_required ? '; REVIEW SUMBER' : '') + ']';
+  }).join(' | ');
+}
+
+function lbrRestiProgressCsv_(dataRows, snapshot) {
+  const headers = [
+    'Episode kehamilan','Nama ibu','NIK disamarkan','Puskesmas','Desa','Status kehamilan','Kelompok baseline','HPHT','HPL','Faktor risiko',
+    'Tanggal bukti awal positif','Hasil bukti awal','Sumber bukti awal',
+    'Tanggal bukti terakhir','Hasil bukti terakhir','Sumber bukti terakhir',
+    'Warna','Perkembangan faktor','Perlu review','Kualitas bukti','Status faktor kandidat','Arah bukti',
+    'Tanggal positif terakhir','Tanggal negatif terakhir','Tanggal positif baseline','Tanggal negatif baseline',
+    'LiLA registrasi (cm, provisional)','Status LiLA registrasi','ANC terakhir',
+    'Jumlah bukti awal','Jumlah detail awal tersedia','Jumlah bukti terakhir','Jumlah detail terakhir tersedia',
+    'Riwayat hilang perlu review','Status risiko episode kandidat','Candidate run ID','Waktu QA snapshot (WITA)',
+    'Status publikasi','Status review rilis','Status rilis kohort'
+  ];
+  const stamp = Number(snapshot.assessed_at);
+  const date = Number.isFinite(stamp) && stamp > 0 ? new Date(stamp*1000) : new Date(snapshot.assessed_at);
+  const assessed = Number.isFinite(date.getTime()) ? Utilities.formatDate(date,'Asia/Makassar','yyyy-MM-dd HH:mm:ss') : '';
+  const yesNo = v => v === true ? 'YA' : v === false ? 'TIDAK' : '';
+  const colorLabels = {RED:'MERAH',GREEN:'HIJAU',YELLOW:'KUNING'};
+  const directionLabels = {RED:'Indikasi risiko tercatat',GREEN:'Bukti negatif lebih baru untuk faktor ini',YELLOW:'Perlu review / bukti belum memadai'};
+  const lines = [headers.map(lbrRestiCsvCell_).join(',')];
+  dataRows.forEach(function(r) {
+    const cells = [
+      r.pregnancy_episode_id,r.nama_ibu,r.nik_display,r.puskesmas,r.desa,r.status_kehamilan,r.baseline_scope,r.hpht,r.hpl,r.factor_code,
+      r.first_positive_date,lbrRestiCsvEvidence_(r.first_positive_values),lbrRestiCsvSources_(r.first_positive_values),
+      r.last_evidence_date,lbrRestiCsvEvidence_(r.latest_values),lbrRestiCsvSources_(r.latest_values),
+      colorLabels[r.evidence_presentation_color],directionLabels[r.evidence_presentation_color],yesNo(r.review_required),
+      r.quality_label,r.candidate_factor_status,r.evidence_direction,r.last_positive_date,r.last_negative_date,
+      r.baseline_last_positive_date,r.baseline_last_negative_date,r.registration_lila_cm,r.registration_lila_status,r.last_anc_date,
+      r.first_evidence_count,(r.first_positive_values || []).length,r.latest_evidence_count,(r.latest_values || []).length,
+      yesNo(r.explicit_history_loss),r.original_episode_display_status,snapshot.candidate_run_id,assessed,
+      snapshot.publication_status,snapshot.release_review_status,snapshot.cohort_release_status
+    ];
+    lines.push(cells.map(lbrRestiCsvCell_).join(','));
+  });
+  return lines.join('\r\n') + '\r\n';
 }

@@ -264,3 +264,99 @@ assert.ok(!script.includes('innerHTML'));
 assert.match(script,/ANC terbaru dalam cakupan/);
 assert.match(source('index.html'),/include\('ScriptsLbrRestiProgress'\)/);
 console.log('RESTI_PROGRESS_PREVIEW_CONTRACT_OK access=admin+verified-regional role-gates scope=server no-global-counts pagination=50 failures=closed');
+
+// CSV export contract: same server-side scope, full filtered count (not 50),
+// one candidate run, safe evidence flattening, no silent truncated output.
+props.LBR_RESTI_PROGRESS_DEV_PREVIEW='true';
+props.LBR_RESTI_PROGRESS_PREVIEW_EMAILS='preview@example.org';
+props.LBR_RESTI_PROGRESS_SCOPED_MODE='ALL_VERIFIED';
+ctx.Utilities={formatDate:()=> '2026-12-20 21:00:00'};
+const runId='test-run-123';
+const exportRows=Array.from({length:123},(_,i)=>({
+ pregnancy_episode_id:'MATNEO_TEST_'+i,nama_ibu:i===0?'  =BAD("x")':'Mock, "Ibu" '+i,
+ nik_display:'1234********5678',puskesmas:'GERUNG',desa:'Desa A',factor_code:'ANEMIA',
+ hpht:'2026-06-01',first_positive_date:'2026-08-08',last_evidence_date:'2026-11-12',
+ first_evidence_count:2,latest_evidence_count:1,
+ first_positive_values:[
+  {source_system:'EPUS',value_text:'Hb 9.2 g/dL',positive:true},
+  {source_system:'SIGIZI',value_text:'ANEMIA_RINGAN',positive:true,source_review_required:true}
+ ],
+ latest_values:[{source_system:'EPUS',value_text:'Hb 11.8 g/dL',negative:true}],
+ evidence_presentation_color:'YELLOW',review_required:true,quality_label:'Review'
+}));
+const expValid={...valid,source_factor_count:250,unique_factor_count:250,mapped_factor_count:250,scoped_factor_count:123,scoped_unique_factor_count:123,
+ snapshot:{...valid.snapshot,candidate_run_id:runId,assessed_at:'1797771600',release_review_status:'HOLD_MANUAL_ADJUDICATION'},
+ total:123,total_episodes:123,result_rows:exportRows};
+const exp=(filters={puskesmas:'GERUNG'},run=runId,total=123,token='mock')=>ctx.getLbrRestiProgressExport(token,filters,run,total);
+role('puskesmas',[pkmScope('GERUNG')]);
+result=expValid;
+const csvResult=exp();
+assert.equal(csvResult.total,123);
+assert.equal(csvResult.candidateRunId,runId);
+assert.equal(Object.hasOwn(csvResult,'rows'),false);
+assert.equal(csvResult.csv.trimEnd().split('\r\n').length,124);
+assert.match(csvResult.csv,/"Hasil bukti awal","Sumber bukti awal"/);
+assert.match(csvResult.csv,/"Hasil bukti terakhir","Sumber bukti terakhir"/);
+assert.match(csvResult.csv,/EPUS: Hb 9\.2 g\/dL/);
+assert.match(csvResult.csv,/SIGIZI: ANEMIA_RINGAN \[INDIKASI RISIKO; REVIEW SUMBER\]/);
+assert.match(csvResult.csv,/EPUS \| SIGIZI/);
+assert.match(csvResult.csv,/EPUS: Hb 11\.8 g\/dL \[BUKTI NEGATIF\]/);
+assert.match(csvResult.csv,/CANDIDATE_ONLY_NOT_PUBLISHED/);
+assert.match(csvResult.csv,/1234\*\*\*\*\*\*\*\*5678/);
+assert.match(csvResult.csv,/"'  =BAD\(""x""\)"/);
+assert.match(csvResult.csv,/"Mock, ""Ibu"" 1"/);
+assert.equal(captured.params.find(p=>p.name==='pr_offset').value,0);
+assert.equal(captured.params.find(p=>p.name==='pr_limit').value,123);
+assert.equal(captured.params.find(p=>p.name==='lbr_facility_0').value,'GERUNG');
+assert.match(captured.sql,/ARRAY\(SELECT AS STRUCT pregnancy_episode_id,nama_ibu,nik_display/);
+assert.match(captured.sql,/d\.puskesmas_penanggung_jawab = @lbr_facility_0/);
+assert.match(captured.sql,/FROM scope_rows WHERE \(@pr_pkm='' OR puskesmas=@pr_pkm\)/);
+assert.match(captured.sql,/AS result_rows$/);
+const scopedExportSQL=captured;
+for (const cell of ['=IMPORTXML("x","y")',' +1','\t@foo','\n-1','\uFEFF=1']) {
+ assert.ok(ctx.lbrRestiCsvCell_(cell).startsWith('"\''),cell);
+}
+assert.equal(ctx.lbrRestiCsvCell_('Mawar, "A"'),'"Mawar, ""A"""');
+assert.equal(ctx.lbrRestiCsvCell_(12.3),'"12.3"');
+assert.throws(()=>exp({},runId,5001),/Maksimal 5.000/);
+assert.throws(()=>exp({},'',123),/Tampilkan hasil filter/);
+assert.throws(()=>exp({},runId,0),/Tampilkan hasil filter/);
+assert.throws(()=>exp({},runId,123,'expired'));
+for(const bad of [
+ {...expValid,total:124},
+ {...expValid,result_rows:exportRows.slice(0,122)},
+ {...expValid,snapshot:{...expValid.snapshot,candidate_run_id:'new-run'}},
+ {...expValid,result_rows:[...exportRows.slice(0,122),exportRows[0]]},
+ {...expValid,display_violations:1},
+ {...expValid,mapped_factor_count:249}
+]) {result=bad;assert.throws(()=>exp(),/berubah|belum lulus|belum memenuhi/);}
+result=expValid;
+assert.throws(()=>exp({},'old-run',123),/Data berubah/);
+role('puskesmas',[pkmScope('GERUNG',false)]);
+assert.throws(()=>exp(),/belum diizinkan|terverifikasi/);
+role('puskesmas',[pkmScope('GERUNG')]);
+props.LBR_RESTI_PROGRESS_DEV_PREVIEW='false';
+assert.throws(()=>exp(),/belum diizinkan/);
+props.LBR_RESTI_PROGRESS_DEV_PREVIEW='true';
+role('bidan',[bidanScope('GERUNG','Desa A','Bidan A')]);result=expValid;
+assert.equal(exp().total,123);
+assert.match(captured.sql,/d\.puskesmas_penanggung_jawab = @lbr_bidan_0_p AND d\.desa_penanggung_jawab = @lbr_bidan_0_d AND d\.nama_bidan_penanggung_jawab = @lbr_bidan_0_b/);
+assert.equal(captured.params.find(p=>p.name==='lbr_bidan_0_d').value,'Desa A');
+role('admin');result={...expValid,scoped_factor_count:250,scoped_unique_factor_count:250};
+const beforeNoPkm=calls;
+assert.throws(()=>exp({}),/Pilih satu Puskesmas/);
+assert.equal(calls,beforeNoPkm);
+assert.equal(exp().total,123);
+// Requesting outside the actor's geography cannot expand the SELECT, and
+// a zero intersection cannot be exported as a nonempty file.
+role('puskesmas',[pkmScope('GERUNG')]);
+result={...expValid,total:0,total_episodes:0,result_rows:[]};
+assert.throws(()=>exp({puskesmas:'NARMADA'}),/Data berubah/);
+assert.equal(captured.params.find(p=>p.name==='pr_pkm').value,'NARMADA');
+assert.equal(captured.params.find(p=>p.name==='lbr_facility_0').value,'GERUNG');
+assert.match(script,/callServer\('getLbrRestiProgressExport',token,context.filters,context.runId,context.total\)/);
+assert.match(script,/context.total/);
+assert.match(script,/if \(!stillCurrent\(\)\) return/);
+assert.match(script,/URL\.createObjectURL\(blob\)/);
+assert.match(markup,/id="rpExport"/);
+console.log('RESTI_CSV_EXPORT_CONTRACT_OK 123-over-page-size rows one-run exact-count duplicate-denied masked-NIK escaped-formulas pkm-and-bidan-scopes');
