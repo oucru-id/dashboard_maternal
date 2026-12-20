@@ -31,6 +31,12 @@ function matneoAllowedTableIds_(options) {
       MATNEO_V2_CONFIG.SECURITY.USER_SCOPES_TABLE
     ].join('.').toLowerCase());
   }
+  // Explicit opt-in only for the separately authorized development endpoint.
+  // No candidate materialized clinical table or archive enters the allowlist.
+  if (settings.allowRestiProgressPreview === true) {
+    ids.push([MATNEO_V2_CONFIG.PROJECT_ID, MATNEO_V2_CONFIG.DATASET_ID,
+      'v_anc_resti_progress_dashboard_candidate_g22'].join('.').toLowerCase());
+  }
   if (settings.allowInformationSchema === true) {
     ids.push([
       MATNEO_V2_CONFIG.PROJECT_ID,
@@ -114,3 +120,4 @@ function matneoPageRequest_(page, pageSize) {
     offset: (Math.floor(normalizedPage) - 1) * Math.floor(normalizedSize)
   };
 }
+
