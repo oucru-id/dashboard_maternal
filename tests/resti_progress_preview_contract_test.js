@@ -10,8 +10,26 @@ let registryScopes = [];
 let captured;
 let calls = 0;
 let result;
+const warnings=[];
+// Lexical regression guard; this is not a replacement for a BigQuery dry run.
+function assertSqlParens(sql) {
+  let depth=0, quote='';
+  for (let i=0;i<sql.length;i++) {
+    const c=sql[i];
+    if (quote) {
+      if (c==='\\') { i++; continue; }
+      if (c===quote) { if (sql[i+1]===quote) i++; else quote=''; }
+      continue;
+    }
+    if (c==="'" || c=== '\"' || c==='`') quote=c;
+    else if(c==='(') depth++;
+    else if(c===')') { depth--; assert.ok(depth>=0,'Unexpected SQL close parenthesis'); }
+  }
+  assert.equal(quote,'','Unterminated SQL literal');
+  assert.equal(depth,0,'Unbalanced SQL parentheses');
+}
 const ctx = vm.createContext({
-  console:{info:()=>{},error:()=>{}},
+  console:{info:()=>{},error:()=>{},warn:msg=>warnings.push(JSON.parse(msg))},
   PropertiesService:{getScriptProperties:()=>({getProperty:key=>props[key]})},
   normalizeEmail_:v=>String(v||'').trim().toLowerCase(),
   requireSession_:token=>{if(token!=='mock')throw Error('Expired session');return signedIn;},
@@ -25,6 +43,7 @@ const ctx = vm.createContext({
       assert.match(sql,/is_active IS TRUE/);
       return registryScopes.filter(s=>s.is_active===true);
     }
+    assertSqlParens(sql);
     calls++;captured={sql,params,opts};return [result];
   }
 });
@@ -70,6 +89,13 @@ assert.ok(!captured.sql.includes(pkm));
 assert.match(captured.sql,/LIMIT @pr_limit OFFSET @pr_offset/);
 assert.match(captured.sql,/GROUP BY puskesmas/);
 assert.match(captured.sql,/ANY_VALUE\(candidate_latest_anc\) AS latest_anc/);
+// Reproduce the exact live failure: COUNTIF's outer close was missing
+// immediately before FROM progress in the display-violation scalar subquery.
+assert.match(captured.sql,/SOURCE_REVIEW_ONLY'\)\)\)\s+FROM progress\) AS display_violations/);
+const broken=captured.sql.replace("SOURCE_REVIEW_ONLY')))","SOURCE_REVIEW_ONLY'))");
+assert.notEqual(broken,captured.sql);
+assert.throws(()=>assertSqlParens(broken),/Unbalanced SQL parentheses/);
+
 // Same canonical labels feed SQL grouping, rows, and bound filters.
 for (const name of ['GUNUNGSARI','LINGSAR','MENINTING','SEKOTONG']) {
   const alias = 'Puskesmas ' + name.toLowerCase();
@@ -92,6 +118,8 @@ assert.throws(()=>ctx.assertMatneoReadOnlySql_('SELECT * FROM `spheres-lombok-ba
 for(const invalid of [{source_factor_count:0},{unique_factor_count:1},{mapped_factor_count:99},{scoped_factor_count:99,scoped_unique_factor_count:99},
  {run_count:2},{display_violations:1},{snapshot:{publication_status:'PUBLISHED'}}]) {
  result={...valid,...invalid};assert.throws(()=>query(),/belum memenuhi/);
+ assert.ok(warnings.at(-1).checks.length);
+ assert.deepEqual(Object.keys(warnings.at(-1)).sort(),['checks','component','operation','severity']);
 }
 // Regional accounts cannot enter without a separate deployment setting.
 role('puskesmas',[pkmScope('GERUNG')]);
