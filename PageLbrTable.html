@@ -7,6 +7,8 @@
     </div>
   </div>
 
+  <button id="lbrRestiProgressOpen" class="button button-primary" type="button" hidden>Pratinjau perkembangan RESTI</button>
+  <div id="lbrRestiLegacyContainer">
   <div id="lbrTableMessage" aria-live="polite"></div>
   <section class="card">
     <div class="lbr-table-toolbar">
@@ -65,4 +67,60 @@
   </section>
 
   <p class="lbr-data-note">Status dan faktor risiko merupakan hasil skrining dari catatan yang tersedia, bukan diagnosis definitif. “ANC belum tercatat” tidak berarti layanan tidak dilakukan.</p>
+  </div>
+  <section id="lbrRestiProgressPanel" class="card" hidden>
+    <style>
+      #lbrRestiProgressOpen[hidden], #lbrRestiLegacyContainer[hidden], #lbrRestiProgressPanel[hidden] {display:none!important}
+      #lbrRestiProgressOpen {margin-bottom:12px}
+      #lbrRestiProgressPanel .rp-toolbar {display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+      #lbrRestiProgressPanel label {display:flex;flex-direction:column;gap:5px;min-width:145px}
+      #lbrRestiProgressPanel .rp-warning {background:#fff3cd;color:#684b00;border:1px solid #e5ca75;padding:12px;border-radius:8px}
+      #lbrRestiProgressPanel .rp-summary {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+      #lbrRestiProgressPanel .rp-summary span {padding:8px 12px;border:1px solid #dfe4eb;border-radius:8px}
+      #lbrRestiProgressPanel .rp-tag {display:inline-block;padding:4px 8px;border-radius:6px;font-weight:600;white-space:normal}
+      #lbrRestiProgressPanel .rp-RED {background:#fee2e2;color:#991b1b}
+      #lbrRestiProgressPanel .rp-GREEN {background:#dcfce7;color:#166534}
+      #lbrRestiProgressPanel .rp-YELLOW {background:#fef3c7;color:#854d0e}
+      #lbrRestiProgressPanel .rp-review {display:block;color:#854d0e;font-size:.85em;margin-top:4px}
+      #lbrRestiProgressPanel table {min-width:760px}
+      #lbrRestiProgressPanel dialog {max-width:min(760px,92vw);max-height:85vh;overflow:auto;border:1px solid #dfe4eb;border-radius:10px;padding:20px}
+      #lbrRestiProgressPanel dialog::backdrop {background:rgba(15,23,42,.45)}
+      #lbrRestiProgressPanel .rp-detail-line {margin:8px 0;white-space:pre-wrap}
+    </style>
+    <div class="lbr-list-heading">
+      <div><h2>Perkembangan faktor risiko</h2><p class="muted">Satu baris per episode dan faktor risiko. Puskesmas berdasarkan tanggung jawab operasional.</p></div>
+      <button id="rpBack" type="button" class="button button-secondary">Kembali ke daftar sasaran</button>
+    </div>
+    <p class="rp-warning"><strong>Pratinjau terbatas – data kandidat, belum dirilis klinis.</strong> Merah: indikasi risiko tercatat; hijau: bukti negatif lebih baru untuk faktor tersebut, bukan pernyataan ibu bebas seluruh risiko; kuning: perlu review. Ikuti pemeriksaan klinis, bukan warna saja.</p>
+    <p id="rpSnapshot" class="muted"></p>
+    <div class="rp-toolbar">
+      <label>Kelompok baseline<select id="rpScope">
+        <option value="01_KANDIDAT_AKTIF_SEBELUM_HPL">Kandidat aktif sebelum HPL</option>
+        <option value="">Semua kelompok</option>
+        <option value="02_LEWAT_HPL_1_14">Lewat HPL 1–14 hari</option>
+        <option value="03_LEWAT_HPL_15_84">Lewat HPL 15–84 hari</option>
+        <option value="04_LEWAT_HPL_GT84">Lewat HPL &gt;84 hari</option>
+        <option value="05_RIWAYAT_LUARAN_TERCATAT">Riwayat luaran</option>
+        <option value="06_INDIKASI_SUDAH_MELAHIRKAN">Indikasi sudah melahirkan</option>
+        <option value="07_REVIEW_LUARAN">Review luaran</option>
+      </select></label>
+      <label>Puskesmas<select id="rpPkm"><option value="">Semua Puskesmas</option></select></label>
+      <label>Faktor risiko<select id="rpFactor"><option value="">Semua faktor</option></select></label>
+      <label>Indikasi terakhir<select id="rpColor"><option value="">Semua warna</option><option value="RED">Merah</option><option value="GREEN">Hijau</option><option value="YELLOW">Kuning</option></select></label>
+      <label>Review<select id="rpReview"><option value="">Semua</option><option value="YES">Perlu review</option><option value="NO">Tanpa flag review</option></select></label>
+      <label>Nama ibu<input id="rpSearch" autocomplete="off" maxlength="80" type="search" placeholder="Cari nama"></label>
+      <button id="rpRefresh" class="button button-primary" type="button">Tampilkan</button>
+      <button id="rpReset" class="button button-secondary" type="button">Reset filter</button>
+    </div>
+    <p id="rpState" role="status" aria-live="polite"></p>
+    <div id="rpSummary" class="rp-summary"></div>
+    <details><summary>Rekap per Puskesmas – sesuai kelompok baseline, sebelum filter lain</summary>
+      <div class="lbr-table-wrap"><table class="lbr-patient-table"><thead><tr><th>Puskesmas</th><th>Episode</th><th>Faktor</th><th>Merah</th><th>Hijau</th><th>Kuning</th><th>Perlu review</th></tr></thead><tbody id="rpFacilityBody"></tbody></table></div>
+    </details>
+    <p id="rpCount" class="muted"></p>
+    <div class="lbr-table-wrap"><table class="lbr-patient-table"><thead><tr><th>Nama ibu / NIK tersamar</th><th>Puskesmas / desa</th><th>Faktor risiko</th><th>Bukti positif pertama</th><th>Bukti terakhir faktor</th><th>ANC terakhir</th><th>Indikasi / review</th><th>Detail</th></tr></thead><tbody id="rpBody"></tbody></table></div>
+    <div class="lbr-pager"><button id="rpPrev" class="button button-secondary" type="button">Sebelumnya</button><span id="rpPage"></span><button id="rpNext" class="button button-secondary" type="button">Berikutnya</button></div>
+    <dialog id="rpDetail"><h2>Detail perkembangan faktor</h2><div id="rpDetailContent"></div><button id="rpDetailClose" class="button button-secondary" type="button">Tutup</button></dialog>
+  </section>
 </section>
+
