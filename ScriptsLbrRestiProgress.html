@@ -29,7 +29,7 @@
   }
   function rpResetFilters() {
     rpEl('rpScope').value = rpDefaultScope;
-    rpOptionList('rpPkm','Semua Puskesmas',[], '');
+    rpOptionList('rpPkm','Semua dalam cakupan izin',[], '');
     rpOptionList('rpFactor','Semua faktor',[], '');
     ['rpColor','rpReview','rpSearch'].forEach(id => rpEl(id).value = '');
     RestiProgressState.page = 1;
@@ -103,9 +103,12 @@
     // BigQuery TIMESTAMP may be encoded as epoch seconds.
     const stamp = Number(ss.assessed_at);
     const assessed = Number.isFinite(stamp) && stamp > 0 ? new Date(stamp*1000).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA' : String(ss.assessed_at || '');
-    rpEl('rpSnapshot').textContent = 'QA kandidat: ' + assessed + ' · ANC terbaru: ' + rpDate(ss.latest_anc) +
+    const scopeText = ({KABUPATEN:'Kabupaten', PUSKESMAS:'Puskesmas sesuai izin',
+      BIDAN_DESA:'Penugasan bidan desa terverifikasi'})[data.scopeMode] || 'Cakupan izin';
+    rpEl('rpSnapshot').textContent = 'Cakupan: ' + scopeText + ' · QA kandidat: ' + assessed +
+      ' · ANC terbaru dalam cakupan: ' + rpDate(ss.latest_anc) +
       ' · Rilis: ' + ss.release_review_status + ' · Kohort: ' + ss.cohort_release_status;
-    rpOptionList('rpPkm','Semua Puskesmas',data.facilities.map(f => [f.puskesmas, f.puskesmas]),filters.puskesmas);
+    rpOptionList('rpPkm','Semua dalam cakupan izin',data.facilities.map(f => [f.puskesmas, f.puskesmas]),filters.puskesmas);
     rpOptionList('rpFactor','Semua faktor',data.factors.map(f => [f,rpLabel(f)]),filters.factor);
     const k = data.summary || {};
     [['Episode',k.episodes],['Faktor',k.factors],['Merah',k.red],['Hijau',k.green],['Kuning',k.yellow],['Review',k.review]].forEach(([label,num]) => rpText(rpEl('rpSummary'),'span', label + ': ' + rpNum(num)));
@@ -136,7 +139,7 @@
     rpEl('rpPage').textContent = 'Halaman ' + data.page + ' / ' + Math.max(1,Math.ceil(data.total/data.pageSize));
     rpEl('rpPrev').disabled = data.page <= 1;
     rpEl('rpNext').disabled = data.page * data.pageSize >= data.total;
-    rpEl('rpState').textContent = data.total ? '' : 'Tidak ada faktor sesuai filter.';
+    rpEl('rpState').textContent = data.total ? '' : 'Tidak ada faktor sesuai filter dalam cakupan izin Anda.';
   }
   async function rpLoad() {
     if (!RestiProgressState.open || !RestiProgressState.allowed || !AppState.token) return;
@@ -164,7 +167,7 @@
     });
     rpEl('rpRefresh').addEventListener('click',()=>{RestiProgressState.page=1;rpLoad();});
     rpEl('rpReset').addEventListener('click',()=>{rpResetFilters();rpLoad();});
-    rpEl('rpScope').addEventListener('change',()=>{rpOptionList('rpPkm','Semua Puskesmas',[],'');rpOptionList('rpFactor','Semua faktor',[],'');RestiProgressState.page=1;rpLoad();});
+    rpEl('rpScope').addEventListener('change',()=>{rpOptionList('rpPkm','Semua dalam cakupan izin',[],'');rpOptionList('rpFactor','Semua faktor',[],'');RestiProgressState.page=1;rpLoad();});
     ['rpPkm','rpFactor','rpColor','rpReview'].forEach(id=>rpEl(id).addEventListener('change',()=>{RestiProgressState.page=1;rpLoad();}));
     rpEl('rpSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();RestiProgressState.page=1;rpLoad();}});
     rpEl('rpPrev').addEventListener('click',()=>{if(RestiProgressState.page>1){RestiProgressState.page--;rpLoad();}});
