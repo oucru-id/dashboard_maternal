@@ -26,6 +26,7 @@
   });
 
   function resetLbrTableState() {
+    if (typeof resetLbrRestiProgress === 'function') resetLbrRestiProgress();
     LbrTableState.initialized = false;
     LbrTableState.page = 1;
     LbrTableState.sortKey = 'risk_snapshot_date';
@@ -40,6 +41,7 @@
       lbrTableMessage('Akses tabel sasaran belum diizinkan.', 'error');
       return;
     }
+    if (typeof lbrRestiProgressPrepare === 'function') lbrRestiProgressPrepare();
     LbrTableState.initialized = true;
     lbrLoadTable();
   }
@@ -187,3 +189,4 @@
     showMessage('lbrTableMessage', text, type || 'info');
   }
 </script>
+
