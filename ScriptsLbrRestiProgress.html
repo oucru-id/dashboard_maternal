@@ -1,0 +1,175 @@
+<script>
+  // All preview data stays in the active page; no local persistence/export.
+  const RestiProgressState = { epoch: 0, accessId: 0, page: 1, pageSize: 50, open: false, allowed: false };
+  const rpDefaultScope = '01_KANDIDAT_AKTIF_SEBELUM_HPL';
+  const rpEl = id => document.getElementById(id);
+  const rpDate = value => value ? String(value).slice(0,10) : 'Belum tercatat';
+  const rpNum = value => Number(value || 0).toLocaleString('id-ID');
+  const rpLabel = code => typeof lbrFactorLabel === 'function' ? lbrFactorLabel(code) : code;
+  function rpText(parent, tag, text, cls) {
+    const el = document.createElement(tag);
+    el.textContent = text == null ? '' : String(text);
+    if (cls) el.className = cls;
+    parent.appendChild(el);
+    return el;
+  }
+  function rpOptionList(id, label, choices, selected) {
+    const el = rpEl(id); el.replaceChildren();
+    const all = document.createElement('option'); all.value = ''; all.textContent = label; el.appendChild(all);
+    choices.forEach(([value, label]) => {
+      const option = document.createElement('option'); option.value = value; option.textContent = label; el.appendChild(option);
+    });
+    el.value = choices.some(([value]) => value === selected) ? selected : '';
+  }
+  function rpClear() {
+    ['rpBody','rpFacilityBody','rpSummary','rpDetailContent'].forEach(id => rpEl(id).replaceChildren());
+    ['rpState','rpSnapshot','rpCount','rpPage'].forEach(id => rpEl(id).textContent = '');
+    if (rpEl('rpDetail').open) rpEl('rpDetail').close();
+    rpEl('rpPrev').disabled = rpEl('rpNext').disabled = true;
+  }
+  function rpResetFilters() {
+    rpEl('rpScope').value = rpDefaultScope;
+    rpOptionList('rpPkm','Semua Puskesmas',[], '');
+    rpOptionList('rpFactor','Semua faktor',[], '');
+    ['rpColor','rpReview','rpSearch'].forEach(id => rpEl(id).value = '');
+    RestiProgressState.page = 1;
+  }
+  function resetLbrRestiProgress() {
+    RestiProgressState.epoch++; RestiProgressState.accessId++;
+    RestiProgressState.allowed = false; RestiProgressState.open = false;
+    if (!rpEl('lbrRestiProgressPanel')) return;
+    rpClear(); rpResetFilters();
+    rpEl('lbrRestiProgressOpen').hidden = true;
+    rpEl('lbrRestiProgressPanel').hidden = true;
+    rpEl('lbrRestiLegacyContainer').hidden = false;
+  }
+  async function lbrRestiProgressPrepare() {
+    const token = AppState.token;
+    if (!token) return;
+    const id = ++RestiProgressState.accessId;
+    try {
+      const result = await callServer('getLbrRestiProgressAccess', token);
+      if (id !== RestiProgressState.accessId || token !== AppState.token) return;
+      RestiProgressState.allowed = result.allowed === true;
+      rpEl('lbrRestiProgressOpen').hidden = !RestiProgressState.allowed || RestiProgressState.open;
+      if (!RestiProgressState.allowed && RestiProgressState.open) resetLbrRestiProgress();
+    } catch (_) { if (id === RestiProgressState.accessId) resetLbrRestiProgress(); }
+  }
+  function rpFilters() {
+    return { scope: rpEl('rpScope').value, puskesmas: rpEl('rpPkm').value, factor: rpEl('rpFactor').value,
+      color: rpEl('rpColor').value, review: rpEl('rpReview').value, search: rpEl('rpSearch').value.trim() };
+  }
+  function rpEvidence(values, count) {
+    if (!values || !values.length) return 'Tidak ada nilai bukti tersedia';
+    const text = values.map(v => [v.source_system, v.value_text || (v.positive && v.negative ? 'Bukti bertentangan' :
+      v.positive ? 'Indikasi positif tercatat' : v.negative ? 'Bukti negatif tercatat' : 'Nilai tidak tersedia'),
+      v.source_review_required ? 'review sumber' : ''].filter(Boolean).join(' · ')).join('\n');
+    return text + (Number(count) > values.length ? '\n+' + (Number(count)-values.length) + ' bukti lain' : '');
+  }
+  function rpColorLabel(color) {
+    return ({ RED: 'Indikasi risiko', GREEN: 'Bukti negatif lebih baru', YELLOW: 'Perlu review' })[color] || 'Status belum tersedia';
+  }
+  function rpDetail(row) {
+    const box = rpEl('rpDetailContent'); box.replaceChildren();
+    const add = (label, value) => rpText(box,'p',label + ': ' + value,'rp-detail-line');
+    add('Nama ibu', row.nama_ibu || 'Belum tersedia');
+    add('NIK tersamar', row.nik_display || 'Belum tersedia');
+    add('Wilayah', row.puskesmas + ' / ' + row.desa);
+    add('Faktor',rpLabel(row.factor_code));
+    add('Status kehamilan kandidat',row.status_kehamilan || 'Belum tersedia');
+    add('HPHT / HPL',rpDate(row.hpht) + ' / ' + rpDate(row.hpl));
+    add('ANC terakhir',rpDate(row.last_anc_date));
+    add('Positif pertama',rpDate(row.first_positive_date) + '\n' + rpEvidence(row.first_positive_values,row.first_evidence_count));
+    add('Positif terakhir',rpDate(row.last_positive_date));
+    add('Negatif terakhir',rpDate(row.last_negative_date));
+    add('Bukti faktor terakhir',rpDate(row.last_evidence_date) + '\n' + rpEvidence(row.latest_values,row.latest_evidence_count));
+    if (row.explicit_history_loss) {
+      add('Positif terakhir baseline (perlu rekonsiliasi)',rpDate(row.baseline_last_positive_date));
+      add('Negatif terakhir baseline',rpDate(row.baseline_last_negative_date));
+    }
+    if (row.registration_lila_cm != null) add('LiLA registrasi (provisional)',row.registration_lila_cm + ' cm');
+    add('Indikasi faktor',rpColorLabel(row.evidence_presentation_color));
+    add('Kualitas bukti',row.quality_label);
+    add('Status keseluruhan episode kandidat', ({
+      GREEN_TRACKED_FACTORS_IMPROVED:'Faktor terlacak membaik',
+      RED_RISK_SUPPORTED:'Risiko didukung catatan',
+      YELLOW_REVIEW_OR_HISTORY:'Review atau riwayat risiko',
+      GREY_NO_HISTORICAL_FACTOR_TO_TRACK:'Tidak ada faktor historis terlacak'
+    })[row.original_episode_display_status] || 'Belum tersedia');
+    rpEl('rpDetail').showModal();
+  }
+  function rpRender(data, filters) {
+    const ss = data.snapshot || {};
+    // BigQuery TIMESTAMP may be encoded as epoch seconds.
+    const stamp = Number(ss.assessed_at);
+    const assessed = Number.isFinite(stamp) && stamp > 0 ? new Date(stamp*1000).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA' : String(ss.assessed_at || '');
+    rpEl('rpSnapshot').textContent = 'QA kandidat: ' + assessed + ' · ANC terbaru: ' + rpDate(ss.latest_anc) +
+      ' · Rilis: ' + ss.release_review_status + ' · Kohort: ' + ss.cohort_release_status;
+    rpOptionList('rpPkm','Semua Puskesmas',data.facilities.map(f => [f.puskesmas, f.puskesmas]),filters.puskesmas);
+    rpOptionList('rpFactor','Semua faktor',data.factors.map(f => [f,rpLabel(f)]),filters.factor);
+    const k = data.summary || {};
+    [['Episode',k.episodes],['Faktor',k.factors],['Merah',k.red],['Hijau',k.green],['Kuning',k.yellow],['Review',k.review]].forEach(([label,num]) => rpText(rpEl('rpSummary'),'span', label + ': ' + rpNum(num)));
+    data.facilities.forEach(f => {
+      const tr = document.createElement('tr'); const td = document.createElement('td');
+      const btn = rpText(td,'button',f.puskesmas,'button button-secondary'); btn.type = 'button';
+      btn.addEventListener('click',() => {rpEl('rpPkm').value=f.puskesmas; RestiProgressState.page=1; rpLoad();});
+      tr.appendChild(td);
+      [f.episodes,f.factors,f.red,f.green,f.yellow,f.review].forEach(v=>rpText(tr,'td',rpNum(v)));
+      rpEl('rpFacilityBody').appendChild(tr);
+    });
+    data.rows.forEach(row => {
+      const tr = document.createElement('tr');
+      [ (row.nama_ibu || 'Belum tersedia') + ' / ' + (row.nik_display || '—'), row.puskesmas+' / '+row.desa, rpLabel(row.factor_code),
+        rpDate(row.first_positive_date) + (row.explicit_history_loss && !row.first_positive_date ? ' · Bukti baseline terakhir: '+rpDate(row.baseline_last_positive_date)+' (review)' : '')+'\n'+rpEvidence(row.first_positive_values,row.first_evidence_count),
+        rpDate(row.last_evidence_date)+'\n'+rpEvidence(row.latest_values,row.latest_evidence_count),
+        rpDate(row.last_anc_date)].forEach(v => {const td=rpText(tr,'td',v);td.style.whiteSpace='pre-line';});
+      const status = document.createElement('td');
+      const color = ['RED','GREEN','YELLOW'].includes(row.evidence_presentation_color) ? row.evidence_presentation_color : 'YELLOW';
+      rpText(status,'span',rpColorLabel(color),'rp-tag rp-'+color);
+      if (row.review_required) rpText(status,'span','Perlu review: '+row.quality_label,'rp-review');
+      tr.appendChild(status);
+      const td = document.createElement('td'); const btn = rpText(td,'button','Detail','button button-secondary');
+      btn.type='button'; btn.addEventListener('click',()=>rpDetail(row)); tr.appendChild(td);
+      rpEl('rpBody').appendChild(tr);
+    });
+    rpEl('rpCount').textContent = rpNum(data.total) + ' baris faktor · ' + rpNum(data.totalEpisodes) + ' episode sesuai semua filter.';
+    rpEl('rpPage').textContent = 'Halaman ' + data.page + ' / ' + Math.max(1,Math.ceil(data.total/data.pageSize));
+    rpEl('rpPrev').disabled = data.page <= 1;
+    rpEl('rpNext').disabled = data.page * data.pageSize >= data.total;
+    rpEl('rpState').textContent = data.total ? '' : 'Tidak ada faktor sesuai filter.';
+  }
+  async function rpLoad() {
+    if (!RestiProgressState.open || !RestiProgressState.allowed || !AppState.token) return;
+    const token = AppState.token, epoch = ++RestiProgressState.epoch, filters=rpFilters();
+    rpClear(); rpEl('rpState').textContent='Memuat data kandidat…';
+    try {
+      const data = await callServer('getLbrRestiProgressPreview',token,filters,RestiProgressState.page,RestiProgressState.pageSize);
+      if (epoch!==RestiProgressState.epoch || token!==AppState.token || !RestiProgressState.open) return;
+      rpRender(data,filters);
+    } catch (_) {
+      if (epoch!==RestiProgressState.epoch || token!==AppState.token) return;
+      rpClear(); rpEl('rpState').textContent='Data kandidat tidak tersedia atau pemeriksaan integritas belum lulus. Hubungi administrator.';
+    }
+  }
+  document.addEventListener('DOMContentLoaded',()=>{
+    rpEl('lbrRestiProgressOpen').addEventListener('click',()=>{
+      if (!RestiProgressState.allowed) return;
+      RestiProgressState.open=true; rpEl('lbrRestiProgressOpen').hidden=true;
+      rpEl('lbrRestiLegacyContainer').hidden=true; rpEl('lbrRestiProgressPanel').hidden=false; rpLoad();
+    });
+    rpEl('rpBack').addEventListener('click',()=>{
+      RestiProgressState.epoch++; RestiProgressState.open=false; rpClear();rpResetFilters();
+      rpEl('lbrRestiProgressPanel').hidden=true;rpEl('lbrRestiLegacyContainer').hidden=false;
+      rpEl('lbrRestiProgressOpen').hidden=!RestiProgressState.allowed;
+    });
+    rpEl('rpRefresh').addEventListener('click',()=>{RestiProgressState.page=1;rpLoad();});
+    rpEl('rpReset').addEventListener('click',()=>{rpResetFilters();rpLoad();});
+    rpEl('rpScope').addEventListener('change',()=>{rpOptionList('rpPkm','Semua Puskesmas',[],'');rpOptionList('rpFactor','Semua faktor',[],'');RestiProgressState.page=1;rpLoad();});
+    ['rpPkm','rpFactor','rpColor','rpReview'].forEach(id=>rpEl(id).addEventListener('change',()=>{RestiProgressState.page=1;rpLoad();}));
+    rpEl('rpSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();RestiProgressState.page=1;rpLoad();}});
+    rpEl('rpPrev').addEventListener('click',()=>{if(RestiProgressState.page>1){RestiProgressState.page--;rpLoad();}});
+    rpEl('rpNext').addEventListener('click',()=>{RestiProgressState.page++;rpLoad();});
+    rpEl('rpDetailClose').addEventListener('click',()=>{rpEl('rpDetail').close();rpEl('rpDetailContent').replaceChildren();});
+    rpEl('rpDetail').addEventListener('close',()=>rpEl('rpDetailContent').replaceChildren());
+  });
+</script>
