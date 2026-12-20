@@ -183,6 +183,7 @@ function lbrRestiProgressData_(actor, f, pagination, forExport) {
       'nama_ibu,nik_display,puskesmas,desa,factor_code,baseline_scope,status_kehamilan,hpht,hpl,last_anc_date, ' +
       'first_positive_date,last_positive_date,last_negative_date,last_evidence_date,baseline_last_positive_date,baseline_last_negative_date, ' +
       'first_evidence_count,latest_evidence_count,first_positive_values,latest_values,registration_lila_cm,registration_lila_status, ' +
+      'display_first_date,display_latest_date,display_first_values,display_latest_values,display_first_count,display_latest_count, ' +
       'candidate_factor_status,evidence_direction,evidence_quality_status,quality_label,evidence_presentation_color, ' +
       'original_safety_color,original_episode_display_status,review_required,source_review_positive_highlight,explicit_history_loss ' +
       'FROM selected ORDER BY puskesmas, nama_ibu, pregnancy_episode_id, factor_code ' +
@@ -285,6 +286,23 @@ function getLbrRestiProgressExport(token, rawFilters, expectedRunId, expectedTot
   });
 }
 
+const LBR_RESTI_FACTOR_LABELS_ = Object.freeze({
+  ANEMIA: 'Anemia terindikasi', KEK: 'Risiko kurang energi kronis (KEK)',
+  KEK_ANC: 'Risiko kurang energi kronis (KEK)',
+  KEK_REGISTRATION_PROVISIONAL: 'Risiko KEK dari pendaftaran (perlu konfirmasi)',
+  HYPERTENSION: 'Tekanan darah tinggi terindikasi', AGE_LT20: 'Usia ibu berisiko (<20 tahun)',
+  AGE_GT35: 'Usia ibu berisiko (>35 tahun)', SHORT_STATURE: 'Tinggi badan <145 cm tercatat',
+  UNDERWEIGHT_PREPREG_BMI: 'Berat badan sebelum hamil rendah (berdasarkan IMT)',
+  HIGH_PARITY: 'Riwayat persalinan banyak', PREECLAMPSIA: 'Ada catatan preeklampsia',
+  ECLAMPSIA: 'Ada catatan eklampsia', NON_CEPHALIC_PRESENTATION: 'Ada catatan posisi janin bukan kepala',
+  NON_CEPHALIC_36W_PLUS_RECORDED: 'Posisi janin bukan kepala pada usia ≥36 minggu (tercatat)',
+  HIV_REACTIVE: 'Skrining HIV reaktif tercatat', SYPHILIS_POSITIVE: 'Hasil sifilis positif tercatat',
+  HEPATITIS_REPORTED_POSITIVE: 'Hasil hepatitis positif dilaporkan'
+});
+function lbrRestiFactorLabel_(code) {
+  return LBR_RESTI_FACTOR_LABELS_[code] || 'Faktor tercatat: ' + String(code || 'Belum tersedia');
+}
+
 function lbrRestiCsvCell_(value) {
   let text = value == null ? '' : String(value);
   // All fields quoted; never let source text become a spreadsheet formula.
@@ -305,10 +323,13 @@ function lbrRestiCsvEvidence_(values, count) {
   // Keep source and value paired; simultaneous differing results are retained.
   const details = values || [];
   const evidence = details.map(function(v) {
-    const status = v.within_encounter_conflict || (v.positive && v.negative) ? 'KONFLIK' :
-      v.positive ? 'INDIKASI RISIKO' : v.negative ? 'BUKTI NEGATIF' : 'TIDAK PASTI';
-    return (v.source_system || 'SUMBER_LAIN') + ': ' + (v.value_text || 'Nilai ukur tidak tersedia') +
-      ' [' + status + (v.source_review_required ? '; REVIEW SUMBER' : '') + ']';
+    const conflict = v.within_encounter_conflict || (v.positive && v.negative);
+    const value = v.value_text || (conflict ? 'Bukti bertentangan (detail hasil tidak tersedia)' :
+      v.positive ? 'Indikasi positif tercatat (detail hasil tidak tersedia)' :
+      v.negative ? 'Bukti negatif tercatat (detail hasil tidak tersedia)' : 'Detail hasil tidak tersedia');
+    return [v.source_system || 'SUMBER_LAIN',value,
+      conflict && v.value_text ? 'bukti bertentangan' : '',
+      v.source_review_required ? 'review sumber' : ''].filter(Boolean).join(' · ');
   }).join(' | ');
   const omitted = Number(count) - details.length;
   return evidence + (omitted > 0 ? (evidence ? ' | ' : '') + '+' + omitted + ' bukti lain (detail terbatas)' : '');
@@ -325,9 +346,9 @@ function lbrRestiProgressCsv_(dataRows) {
   const lines = [headers.map(lbrRestiCsvCell_).join(',')];
   dataRows.forEach(function(r) {
     const cells = [
-      r.nama_ibu,r.nik_display,r.puskesmas,r.desa,r.factor_code,r.hpht,r.hpl,
-      r.first_positive_date,lbrRestiCsvEvidence_(r.first_positive_values,r.first_evidence_count),lbrRestiCsvSources_(r.first_positive_values),
-      r.last_evidence_date,lbrRestiCsvEvidence_(r.latest_values,r.latest_evidence_count),lbrRestiCsvSources_(r.latest_values),
+      r.nama_ibu,r.nik_display,r.puskesmas,r.desa,lbrRestiFactorLabel_(r.factor_code),r.hpht,r.hpl,
+      r.display_first_date,lbrRestiCsvEvidence_(r.display_first_values,r.display_first_count),lbrRestiCsvSources_(r.display_first_values),
+      r.display_latest_date,lbrRestiCsvEvidence_(r.display_latest_values,r.display_latest_count),lbrRestiCsvSources_(r.display_latest_values),
       colorLabels[r.evidence_presentation_color],r.last_anc_date,r.status_kehamilan,r.baseline_scope,r.pregnancy_episode_id
     ];
     lines.push(cells.map(lbrRestiCsvCell_).join(','));

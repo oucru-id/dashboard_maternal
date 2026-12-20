@@ -279,11 +279,13 @@ const exportRows=Array.from({length:123},(_,i)=>({
  first_evidence_count:2,latest_evidence_count:1,
  first_positive_values:[
   {source_system:'EPUS',value_text:'Hb 9.2 g/dL',positive:true},
-  {source_system:'SIGIZI',value_text:'ANEMIA_RINGAN',positive:true,source_review_required:true}
+  {source_system:'SIGIZI',value_text:'Anemia ringan',positive:true,source_review_required:true}
  ],
  latest_values:[{source_system:'EPUS',value_text:'Hb 11.8 g/dL',negative:true}],
  evidence_presentation_color:'YELLOW',review_required:true,quality_label:'Review'
-}));
+})).map(r=>({...r,display_first_date:r.first_positive_date,display_latest_date:r.last_evidence_date,
+ display_first_count:r.first_evidence_count,display_latest_count:r.latest_evidence_count,
+ display_first_values:r.first_positive_values,display_latest_values:r.latest_values}));
 const expValid={...valid,source_factor_count:250,unique_factor_count:250,mapped_factor_count:250,scoped_factor_count:123,scoped_unique_factor_count:123,
  snapshot:{...valid.snapshot,candidate_run_id:runId,assessed_at:'1797771600',release_review_status:'HOLD_MANUAL_ADJUDICATION'},
  total:123,total_episodes:123,result_rows:exportRows};
@@ -297,10 +299,10 @@ assert.equal(Object.hasOwn(csvResult,'rows'),false);
 assert.equal(csvResult.csv.trimEnd().split('\r\n').length,124);
 assert.match(csvResult.csv,/"Hasil bukti awal","Sumber bukti awal"/);
 assert.match(csvResult.csv,/"Hasil bukti terakhir","Sumber bukti terakhir"/);
-assert.match(csvResult.csv,/EPUS: Hb 9\.2 g\/dL/);
-assert.match(csvResult.csv,/SIGIZI: ANEMIA_RINGAN \[INDIKASI RISIKO; REVIEW SUMBER\]/);
+assert.match(csvResult.csv,/EPUS · Hb 9\.2 g\/dL/);
+assert.match(csvResult.csv,/SIGIZI · Anemia ringan · review sumber/);
 assert.match(csvResult.csv,/EPUS \| SIGIZI/);
-assert.match(csvResult.csv,/EPUS: Hb 11\.8 g\/dL \[BUKTI NEGATIF\]/);
+assert.match(csvResult.csv,/EPUS · Hb 11\.8 g\/dL/);
 const expectedHeaders = [
  'Nama ibu','NIK','Puskesmas','Desa','Faktor risiko','HPHT','HPL',
  'Tanggal bukti awal positif','Hasil bukti awal','Sumber bukti awal',
@@ -311,6 +313,9 @@ const parseLine = line => Array.from(line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g), 
 assert.deepEqual(parseLine(csvResult.csv.split('\r\n')[0]),expectedHeaders);
 for(const line of csvResult.csv.trimEnd().split('\r\n')) assert.equal(parseLine(line).length,18);
 assert.equal(parseLine(csvResult.csv.split('\r\n')[1])[17],'MATNEO_TEST_0');
+assert.equal(parseLine(csvResult.csv.split('\r\n')[1])[4],'Anemia terindikasi');
+assert.match(captured.sql,/display_first_date,display_latest_date,display_first_values,display_latest_values/);
+assert.doesNotMatch(csvResult.csv,/INDIKASI RISIKO|BUKTI NEGATIF|Nilai ukur tidak tersedia/);
 assert.equal(csvResult.nikMasked,true);
 assert.doesNotMatch(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
 assert.match(csvResult.csv,/1234\*\*\*\*\*\*\*\*5678/);
@@ -411,3 +416,47 @@ assert.match(script,/rpDetail\(row,nikMasked\)/);
 assert.match(script,/add\(nikMasked === false \? 'NIK' : 'NIK tersamar'/);
 assert.match(script,/rpEl\('rpNikHeader'\)\.textContent = 'Nama ibu \/ NIK tersamar'/);
 console.log('RESTI_CSV_EXPORT_CONTRACT_OK 123-over-page-size rows one-run exact-count duplicate-denied exact-18-headers permission-gated-full-NIK-preview-and-export escaped-formulas pkm-and-bidan-scopes');
+
+// Cross-check the display dictionary against the actual web-app factor labels.
+const labelsSource=source('ScriptsLbrDashboard.html').match(/const LBR_FACTOR_LABELS = (\{[\s\S]*?\});/)[1];
+const labels=new Function('return '+labelsSource)();
+for (const [k,v] of Object.entries(labels)) assert.equal(ctx.lbrRestiFactorLabel_(k),v,k);
+assert.equal(ctx.lbrRestiFactorLabel_('NON_CEPHALIC_36W_PLUS_RECORDED'),'Posisi janin bukan kepala pada usia ≥36 minggu (tercatat)');
+const frontendContext=vm.createContext({document:{addEventListener:()=>{}},lbrFactorLabel:code=>labels[code]||'Faktor tercatat: '+code});
+vm.runInContext(script.replace('<script>','').replace('</script>',''),frontendContext);
+for (const [k,v] of Object.entries(labels)) assert.equal(vm.runInContext('rpLabel('+JSON.stringify(k)+')',frontendContext),v,k);
+const proofExamples=[
+ {source_system:'SIGIZI',value_text:'Kategori: Risiko KEK',positive:true},
+ {source_system:'SIGIZI',value_text:'Kategori: Tidak KEK',negative:true},
+ {source_system:'SIGIZI',value_text:'Kategori TD: Hipertensi · Status: Hipertensi dalam kehamilan',positive:true,source_review_required:true},
+ {source_system:'EPUS',value_text:'TD 136/90 mmHg',positive:true},
+ {source_system:'SIGIZI',value_text:'Hb 11.8 g/dL · Anemia ringan',positive:true,within_encounter_conflict:true},
+ {source_system:'EPUS',value_text:'Tinggi badan 140 cm (bukti positif historis)',positive:true},
+ {source_system:'KOHORT_KEHAMILAN',value_text:'Usia saat HPHT 36 tahun (konteks kohort)',positive:true},
+ {source_system:'SIGIZI',positive:true}
+];
+for(const v of proofExamples) {
+ const csvText=ctx.lbrRestiCsvEvidence_([v],1);
+ const uiText=vm.runInContext('rpEvidence('+JSON.stringify([v])+',1)',frontendContext);
+ assert.equal(csvText,uiText);
+ assert.ok(csvText.includes(v.value_text||'detail hasil tidak tersedia'));
+}
+const contextCsv=ctx.lbrRestiProgressCsv_([{
+ nama_ibu:'Mock',factor_code:'AGE_GT35',display_first_date:null,display_first_values:[proofExamples[6]],display_first_count:1,
+ display_latest_date:null,display_latest_values:[],display_latest_count:0,evidence_presentation_color:'YELLOW',pregnancy_episode_id:'MATNEO_TEST_CONTEXT'
+}]);
+const contextCells=parseLine(contextCsv.split('\r\n')[1]);
+assert.equal(contextCells[7],'');assert.equal(contextCells[9],'KOHORT_KEHAMILAN');assert.equal(contextCells[10],'');assert.equal(contextCells[11],'');
+console.log('RESTI_EVIDENCE_PRESENTATION_CONTRACT_OK labels-match-web-app category-only evidence conflict-marker historical context no-invented-date');
+// The preview query and installed read view must be byte-identical; no writes
+// to materialized clinical data or schedule definitions are allowed here.
+const evidenceViewScript = source('SQL_RestiG22EvidenceDisplay.sql');
+const evidencePreviewBody = evidenceViewScript.split('CREATE TEMP TABLE _after AS\n')[1].split('\n;\n')[0];
+const evidenceInstallBody = 'WITH last_run AS (' + evidenceViewScript.split('AS\nWITH last_run AS (').at(-1).split('\n;\n')[0];
+assert.equal(evidencePreviewBody,evidenceInstallBody);
+assertSqlParens(evidencePreviewBody.replace(/^\s*--.*$/gm,''));
+assertSqlIdentifiers(evidencePreviewBody.replace(/^\s*--.*$/gm,''));
+assert.equal((evidenceViewScript.match(/CREATE OR REPLACE VIEW/g)||[]).length,1);
+assert.doesNotMatch(evidenceViewScript,/CREATE OR REPLACE TABLE/);
+assert.match(evidenceViewScript,/STOP: original clinical flags, dates, or membership changed/);
+console.log('RESTI_EVIDENCE_VIEW_STATIC_CONTRACT_OK identical preview/install, candidate view only');

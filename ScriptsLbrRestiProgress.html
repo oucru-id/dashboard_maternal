@@ -5,7 +5,9 @@
   const rpEl = id => document.getElementById(id);
   const rpDate = value => value ? String(value).slice(0,10) : 'Belum tercatat';
   const rpNum = value => Number(value || 0).toLocaleString('id-ID');
-  const rpLabel = code => typeof lbrFactorLabel === 'function' ? lbrFactorLabel(code) : code;
+  const rpLabel = code => code === 'NON_CEPHALIC_36W_PLUS_RECORDED' ?
+    'Posisi janin bukan kepala pada usia ≥36 minggu (tercatat)' :
+    typeof lbrFactorLabel === 'function' ? lbrFactorLabel(code) : code;
   function rpText(parent, tag, text, cls) {
     const el = document.createElement(tag);
     el.textContent = text == null ? '' : String(text);
@@ -65,12 +67,20 @@
       color: rpEl('rpColor').value, review: rpEl('rpReview').value, search: rpEl('rpSearch').value.trim() };
   }
   function rpEvidence(values, count) {
-    if (!values || !values.length) return 'Tidak ada nilai bukti tersedia';
-    const text = values.map(v => [v.source_system, v.value_text || (v.positive && v.negative ? 'Bukti bertentangan' :
-      v.positive ? 'Indikasi positif tercatat' : v.negative ? 'Bukti negatif tercatat' : 'Nilai tidak tersedia'),
-      v.source_review_required ? 'review sumber' : ''].filter(Boolean).join(' · ')).join('\n');
-    return text + (Number(count) > values.length ? '\n+' + (Number(count)-values.length) + ' bukti lain' : '');
+    if (!values || !values.length) return 'Tidak ada bukti tersedia';
+    const text = values.map(v => {
+      const conflict = v.within_encounter_conflict || (v.positive && v.negative);
+      const value = v.value_text || (conflict ? 'Bukti bertentangan (detail hasil tidak tersedia)' :
+        v.positive ? 'Indikasi positif tercatat (detail hasil tidak tersedia)' :
+        v.negative ? 'Bukti negatif tercatat (detail hasil tidak tersedia)' : 'Detail hasil tidak tersedia');
+      return [v.source_system || 'SUMBER_LAIN',value,
+        conflict && v.value_text ? 'bukti bertentangan' : '',
+        v.source_review_required ? 'review sumber' : ''].filter(Boolean).join(' · ');
+    }).join('\n');
+    return text + (Number(count) > values.length ? '\n+' + (Number(count)-values.length) + ' bukti lain (detail terbatas)' : '');
   }
+  const rpEvidenceDate = (date, values) => date ? rpDate(date) :
+    values && values.length ? 'Tanpa tanggal pemeriksaan' : 'Belum tercatat';
   function rpColorLabel(color) {
     return ({ RED: 'Indikasi risiko', GREEN: 'Bukti negatif lebih baru', YELLOW: 'Perlu review' })[color] || 'Status belum tersedia';
   }
@@ -84,10 +94,12 @@
     add('Status kehamilan kandidat',row.status_kehamilan || 'Belum tersedia');
     add('HPHT / HPL',rpDate(row.hpht) + ' / ' + rpDate(row.hpl));
     add('ANC terakhir',rpDate(row.last_anc_date));
-    add('Positif pertama',rpDate(row.first_positive_date) + '\n' + rpEvidence(row.first_positive_values,row.first_evidence_count));
-    add('Positif terakhir',rpDate(row.last_positive_date));
-    add('Negatif terakhir',rpDate(row.last_negative_date));
-    add('Bukti faktor terakhir',rpDate(row.last_evidence_date) + '\n' + rpEvidence(row.latest_values,row.latest_evidence_count));
+    add('Bukti pertama / konteks',rpEvidenceDate(row.display_first_date,row.display_first_values) + '\n' + rpEvidence(row.display_first_values,row.display_first_count));
+    if (['ANEMIA','HYPERTENSION','KEK_ANC','NON_CEPHALIC_36W_PLUS_RECORDED'].includes(row.factor_code)) {
+      add('Positif terakhir',rpDate(row.last_positive_date));
+      add('Negatif terakhir',rpDate(row.last_negative_date));
+    }
+    add('Bukti faktor terakhir',rpEvidenceDate(row.display_latest_date,row.display_latest_values) + '\n' + rpEvidence(row.display_latest_values,row.display_latest_count));
     if (row.explicit_history_loss) {
       add('Positif terakhir baseline (perlu rekonsiliasi)',rpDate(row.baseline_last_positive_date));
       add('Negatif terakhir baseline',rpDate(row.baseline_last_negative_date));
@@ -130,8 +142,8 @@
     data.rows.forEach(row => {
       const tr = document.createElement('tr');
       [ (row.nama_ibu || 'Belum tersedia') + ' / ' + (row.nik_display || '—'), row.puskesmas+' / '+row.desa, rpLabel(row.factor_code),
-        rpDate(row.first_positive_date) + (row.explicit_history_loss && !row.first_positive_date ? ' · Bukti baseline terakhir: '+rpDate(row.baseline_last_positive_date)+' (review)' : '')+'\n'+rpEvidence(row.first_positive_values,row.first_evidence_count),
-        rpDate(row.last_evidence_date)+'\n'+rpEvidence(row.latest_values,row.latest_evidence_count),
+        rpEvidenceDate(row.display_first_date,row.display_first_values) + (row.explicit_history_loss && !row.display_first_date ? ' · Bukti baseline terakhir: '+rpDate(row.baseline_last_positive_date)+' (review)' : '')+'\n'+rpEvidence(row.display_first_values,row.display_first_count),
+        rpEvidenceDate(row.display_latest_date,row.display_latest_values)+'\n'+rpEvidence(row.display_latest_values,row.display_latest_count),
         rpDate(row.last_anc_date)].forEach(v => {const td=rpText(tr,'td',v);td.style.whiteSpace='pre-line';});
       const status = document.createElement('td');
       const color = ['RED','GREEN','YELLOW'].includes(row.evidence_presentation_color) ? row.evidence_presentation_color : 'YELLOW';

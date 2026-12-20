@@ -114,7 +114,7 @@
       <button id="rpExport" class="button button-secondary" type="button" disabled>Export CSV</button>
       <a href="https://sheets.google.com/" target="_blank" rel="noopener noreferrer" class="button button-secondary">Buka Google Sheets</a>
     </div>
-    <p class="lbr-export-note">CSV berisi semua baris sesuai filter dan cakupan izin (maks. 5.000). NIK lengkap hanya untuk akun berizin. Saat impor ke Google Sheets, pertahankan NIK sebagai teks (16 digit). Berisi BNBA kandidat; simpan dan bagikan hanya kepada pihak berwenang. Detail review tetap tersedia di dashboard.</p>
+    <p class="lbr-export-note">CSV berisi semua baris sesuai filter dan cakupan izin (maks. 5.000). NIK lengkap hanya untuk akun berizin. Saat impor ke Google Sheets, pertahankan NIK sebagai teks (16 digit). Berisi BNBA kandidat; simpan dan bagikan hanya kepada pihak berwenang. Detail review tetap tersedia di dashboard. Bukti historis/konteks tidak berarti pemeriksaan baru; tanggal kosong jika tidak tercatat.</p>
     <p id="rpExportState" role="status" aria-live="polite"></p>
     <p id="rpState" role="status" aria-live="polite"></p>
     <div id="rpSummary" class="rp-summary"></div>
@@ -122,7 +122,7 @@
       <div class="lbr-table-wrap"><table class="lbr-patient-table"><thead><tr><th>Puskesmas</th><th>Episode</th><th>Faktor</th><th>Merah</th><th>Hijau</th><th>Kuning</th><th>Perlu review</th></tr></thead><tbody id="rpFacilityBody"></tbody></table></div>
     </details>
     <p id="rpCount" class="muted"></p>
-    <div class="lbr-table-wrap"><table class="lbr-patient-table"><thead><tr><th id="rpNikHeader">Nama ibu / NIK tersamar</th><th>Puskesmas / desa</th><th>Faktor risiko</th><th>Bukti positif pertama</th><th>Bukti terakhir faktor</th><th>ANC terakhir</th><th>Indikasi / review</th><th>Detail</th></tr></thead><tbody id="rpBody"></tbody></table></div>
+    <div class="lbr-table-wrap"><table class="lbr-patient-table"><thead><tr><th id="rpNikHeader">Nama ibu / NIK tersamar</th><th>Puskesmas / desa</th><th>Faktor risiko</th><th>Bukti positif pertama / konteks</th><th>Bukti terakhir faktor</th><th>ANC terakhir</th><th>Indikasi / review</th><th>Detail</th></tr></thead><tbody id="rpBody"></tbody></table></div>
     <div class="lbr-pager"><button id="rpPrev" class="button button-secondary" type="button">Sebelumnya</button><span id="rpPage"></span><button id="rpNext" class="button button-secondary" type="button">Berikutnya</button></div>
     <dialog id="rpDetail"><h2>Detail perkembangan faktor</h2><div id="rpDetailContent"></div><button id="rpDetailClose" class="button button-secondary" type="button">Tutup</button></dialog>
   </section>
