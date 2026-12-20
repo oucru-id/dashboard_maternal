@@ -1,7 +1,7 @@
 <script>
   // No local persistence; a CSV is downloaded only on an explicit request.
   const RestiProgressState = { epoch: 0, accessId: 0, page: 1, pageSize: 50, open: false, allowed: false, exportContext: null };
-  const rpDefaultScope = '01_KANDIDAT_AKTIF_SEBELUM_HPL';
+  const rpDefaultScope = '';
   const rpEl = id => document.getElementById(id);
   const rpDate = value => value ? String(value).slice(0,10) : 'Belum tercatat';
   const rpNum = value => Number(value || 0).toLocaleString('id-ID');

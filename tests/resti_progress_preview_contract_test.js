@@ -113,6 +113,7 @@ assert.equal(Object.hasOwn(out,'result_rows'),false);
 result={...valid,total:1,total_episodes:1,result_rows:[{factor_code:'ANEMIA'}]};
 const populated=query();
 assert.equal(populated.rows.length,1);
+assert.equal(captured.params.find(p=>p.name==='pr_scope').value,'');
 assert.equal(populated.rows[0].factor_code,'ANEMIA');
 assert.equal(Object.hasOwn(populated,'result_rows'),false);
 result=valid;
@@ -256,6 +257,21 @@ if(sqlite) {
 }
 const markup=source('PageLbrTable.html'), script=source('ScriptsLbrRestiProgress.html');
 new Function(script.replace('<script>','').replace('</script>',''));
+assert.match(markup,/<select id="rpScope">\s*<option value="" selected>Semua kelompok<\/option>/);
+// Reset must restore all baseline groups even after a user chose one group.
+{
+ const nodes=new Map();
+ const element=()=>({value:'',textContent:'',replaceChildren(){},appendChild(){}});
+ const document={addEventListener(){},createElement:element,getElementById(id){
+   if(!nodes.has(id)) nodes.set(id,element()); return nodes.get(id);
+ }};
+ const ui=vm.createContext({document});
+ vm.runInContext(script.replace('<script>','').replace('</script>',''),ui);
+ document.getElementById('rpScope').value='01_KANDIDAT_AKTIF_SEBELUM_HPL';
+ vm.runInContext('rpResetFilters()',ui);
+ assert.equal(document.getElementById('rpScope').value,'');
+ assert.equal(vm.runInContext('rpFilters().scope',ui),'');
+}
 for (const [,id] of script.matchAll(/rpEl\('([^']+)'\)/g)) assert.ok(markup.includes('id="'+id+'"'),id);
 assert.match(source('ScriptsLbrTable.html'),/resetLbrRestiProgress\(\)/);
 assert.match(script,/token!==AppState.token/);
