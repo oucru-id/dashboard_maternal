@@ -1,0 +1,133 @@
+/** G2.2 restricted development preview. Never reads archives or writes data. */
+const LBR_RESTI_PROGRESS_CANDIDATE_VIEW_ = 'v_anc_resti_progress_dashboard_candidate_g22';
+
+function lbrRestiProgressAllowed_(actor) {
+  // A separate explicit email allowlist is required, even for registry admins.
+  // This is development preview, not a general clinical permission or rollout.
+  if (!actor || actor.role !== MATNEO_V2_ROLES.ADMIN ||
+      actor.canViewClinicalDetail !== true || typeof PropertiesService === 'undefined') return false;
+  const properties = PropertiesService.getScriptProperties();
+  if (String(properties.getProperty('LBR_RESTI_PROGRESS_DEV_PREVIEW') || '') !== 'true') return false;
+  const emails = String(properties.getProperty('LBR_RESTI_PROGRESS_PREVIEW_EMAILS') || '')
+    .split(',').map(function(value) { return value.trim().toLowerCase(); }).filter(Boolean);
+  return emails.indexOf(String(actor.email || '').trim().toLowerCase()) !== -1;
+}
+
+function getLbrRestiProgressAccess(token) {
+  return runMatneoOperation_('getLbrRestiProgressAccess', function() {
+    const actor = lbrActor_(token);
+    return { allowed: lbrRestiProgressAllowed_(actor) };
+  });
+}
+
+function lbrRestiProgressFilters_(raw) {
+  const f = raw || {};
+  const scope = normalizeMatneoText_(f.scope, 'Kelompok baseline kandidat', 80) || '';
+  const color = normalizeMatneoText_(f.color, 'Warna perkembangan', 10) || '';
+  const review = normalizeMatneoText_(f.review, 'Review bukti', 10) || '';
+  const factor = normalizeMatneoText_(f.factor, 'Faktor risiko', 80) || '';
+  if (scope && LBR_GROUPS_.indexOf(scope) === -1) throw matneoClientError_('Status pemantauan tidak valid.', 'INVALID_SCOPE');
+  if (color && ['RED','GREEN','YELLOW'].indexOf(color) === -1) throw matneoClientError_('Warna tidak valid.', 'INVALID_COLOR');
+  if (review && ['YES','NO'].indexOf(review) === -1) throw matneoClientError_('Review tidak valid.', 'INVALID_REVIEW');
+  if (factor && !/^[A-Z][A-Z0-9_]*$/.test(factor)) throw matneoClientError_('Faktor tidak valid.', 'INVALID_FACTOR');
+  return { scope: scope, color: color, review: review, factor: factor,
+    puskesmas: normalizeMatneoText_(f.puskesmas, 'Puskesmas', 200) || '',
+    search: normalizeMatneoText_(f.search, 'Nama ibu', 80) || '' };
+}
+
+function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
+  return runMatneoOperation_('getLbrRestiProgressPreview', function() {
+    const actor = lbrActor_(token);
+    if (!lbrRestiProgressAllowed_(actor)) {
+      throw matneoClientError_('Pratinjau RESTI belum diizinkan untuk akun ini.', 'RESTI_PREVIEW_DENIED');
+    }
+    lbrRequireBnba_(actor);
+    const f = lbrRestiProgressFilters_(rawFilters);
+    const pagination = matneoPageRequest_(page, pageSize);
+    const params = [
+      toBQParam_('pr_scope','STRING',f.scope), toBQParam_('pr_color','STRING',f.color),
+      toBQParam_('pr_review','STRING',f.review), toBQParam_('pr_factor','STRING',f.factor),
+      toBQParam_('pr_pkm','STRING',f.puskesmas), toBQParam_('pr_search','STRING',f.search),
+      toBQParam_('pr_limit','INT64',pagination.pageSize), toBQParam_('pr_offset','INT64',pagination.offset)
+    ];
+    // Use the existing verified responsibility rule for the per-Puskesmas
+    // grouping. The pilot is admin-only, but still uses the existing actor
+    // and scope predicate. Do not use candidate labels as authority.
+    const where = lbrScopeWhere_(actor, lbrNormalizeFilters_({}), params);
+    const candidate = '`' + MATNEO_V2_CONFIG.PROJECT_ID + '.' +
+      MATNEO_V2_CONFIG.DATASET_ID + '.' + LBR_RESTI_PROGRESS_CANDIDATE_VIEW_ + '`';
+    const geoPkm = "COALESCE(NULLIF(TRIM(" + lbrOperationalPuskesmasSql_('d') +
+      "),''),'BELUM TERPETAKAN')";
+    const geoDesa = "COALESCE(NULLIF(TRIM(" + lbrOperationalDesaSql_('d') +
+      "),''),'BELUM TERPETAKAN')";
+    // Single statement snapshot: metadata, facility groups, KPI and paged
+    // results agree even if the candidate refresh commits between requests.
+    // No patient identity or internal encounter keys come from candidate tables.
+    const sql = 'WITH progress AS (SELECT * FROM ' + candidate + '), ' +
+      'geo AS (SELECT d.pregnancy_episode_id, d.nama_ibu, ' +
+      matneoMaskedIdentifierSql_('d.nik') + ' AS nik_display, ' +
+      geoPkm + ' AS puskesmas, ' + geoDesa + ' AS desa FROM ' +
+      getMatneoTablePath_('HIGH_RISK_DASHBOARD') + ' d WHERE ' + where +
+      ' QUALIFY COUNT(*) OVER(PARTITION BY d.pregnancy_episode_id)=1), ' +
+      'joined AS (SELECT p.*,g.nama_ibu,g.nik_display,g.puskesmas,g.desa ' +
+      'FROM progress p JOIN geo g USING(pregnancy_episode_id)), ' +
+      "scope_rows AS (SELECT * FROM joined WHERE (@pr_scope='' OR baseline_scope=@pr_scope)), " +
+      "base AS (SELECT * FROM scope_rows WHERE (@pr_pkm='' OR puskesmas=@pr_pkm) AND " +
+      "(@pr_factor='' OR factor_code=@pr_factor) AND " +
+      "(@pr_review='' OR (@pr_review='YES' AND review_required) OR (@pr_review='NO' AND NOT review_required)) AND " +
+      "(@pr_search='' OR STRPOS(LOWER(COALESCE(nama_ibu,'')),LOWER(@pr_search))>0)), " +
+      "selected AS (SELECT * FROM base WHERE @pr_color='' OR evidence_presentation_color=@pr_color) " +
+      'SELECT (SELECT COUNT(*) FROM progress) AS source_factor_count, ' +
+      ' (SELECT COUNT(DISTINCT TO_JSON_STRING(STRUCT(pregnancy_episode_id,factor_code))) FROM progress) AS unique_factor_count, ' +
+      ' (SELECT COUNT(*) FROM joined) AS scoped_factor_count, ' +
+      ' (SELECT COUNT(DISTINCT candidate_run_id) FROM progress) AS run_count, ' +
+      ' (SELECT COUNTIF((evidence_presentation_color=\'GREEN\') IS DISTINCT FROM (original_safety_color=\'GREEN\') ' +
+      ' OR evidence_presentation_color IS NULL OR evidence_presentation_color NOT IN (\'RED\',\'GREEN\',\'YELLOW\') ' +
+      ' OR (evidence_presentation_color=\'GREEN\' AND (review_required OR explicit_history_loss OR episode_or_date_hold OR factor_evidence_conflict OR latest_source_review_required IS TRUE OR last_positive_date IS NULL OR last_negative_date IS NULL OR last_negative_date<=last_positive_date)) ' +
+      ' OR (explicit_history_loss AND (evidence_presentation_color!=\'YELLOW\' OR NOT review_required)) ' +
+      ' OR (evidence_presentation_color IS DISTINCT FROM original_safety_color AND NOT ' +
+      '(original_safety_color=\'YELLOW\' AND evidence_presentation_color=\'RED\' AND source_review_positive_highlight AND review_required AND evidence_quality_status=\'SOURCE_REVIEW_ONLY\')) ' +
+      ' FROM progress) AS display_violations, ' +
+      ' (SELECT AS STRUCT ANY_VALUE(candidate_run_id) AS candidate_run_id, ' +
+      ' ANY_VALUE(snapshot_qa_completed_at) AS assessed_at, ANY_VALUE(candidate_latest_anc) AS latest_anc, ' +
+      ' ANY_VALUE(publication_status) AS publication_status, ANY_VALUE(release_review_status) AS release_review_status, ' +
+      ' ANY_VALUE(observed_cohort_release_status) AS cohort_release_status FROM progress) AS snapshot, ' +
+      ' (SELECT AS STRUCT COUNT(*) AS factors,COUNT(DISTINCT pregnancy_episode_id) AS episodes, ' +
+      " COUNTIF(evidence_presentation_color='RED') AS red, COUNTIF(evidence_presentation_color='GREEN') AS green, " +
+      " COUNTIF(evidence_presentation_color='YELLOW') AS yellow, COUNTIF(review_required) AS review, " +
+      " COUNTIF(evidence_presentation_color='RED' AND review_required) AS red_review FROM base) AS summary, " +
+      ' (SELECT COUNT(*) FROM selected) AS total, ' +
+      ' (SELECT COUNT(DISTINCT pregnancy_episode_id) FROM selected) AS total_episodes, ' +
+      ' ARRAY(SELECT AS STRUCT puskesmas,COUNT(*) AS factors,COUNT(DISTINCT pregnancy_episode_id) AS episodes, ' +
+      "COUNTIF(evidence_presentation_color='RED') AS red,COUNTIF(evidence_presentation_color='GREEN') AS green, " +
+      "COUNTIF(evidence_presentation_color='YELLOW') AS yellow,COUNTIF(review_required) AS review " +
+      'FROM scope_rows GROUP BY puskesmas ORDER BY puskesmas LIMIT 500) AS facilities, ' +
+      ' ARRAY(SELECT DISTINCT factor_code FROM scope_rows ORDER BY factor_code LIMIT 100) AS factors, ' +
+      ' ARRAY(SELECT AS STRUCT nama_ibu,nik_display,puskesmas,desa,factor_code,baseline_scope,status_kehamilan,hpht,hpl,last_anc_date, ' +
+      'first_positive_date,last_positive_date,last_negative_date,last_evidence_date,baseline_last_positive_date,baseline_last_negative_date, ' +
+      'first_evidence_count,latest_evidence_count,first_positive_values,latest_values,registration_lila_cm,registration_lila_status, ' +
+      'candidate_factor_status,evidence_direction,evidence_quality_status,quality_label,evidence_presentation_color, ' +
+      'original_safety_color,original_episode_display_status,review_required,source_review_positive_highlight,explicit_history_loss ' +
+      'FROM selected ORDER BY puskesmas, nama_ibu, pregnancy_episode_id, factor_code ' +
+      'LIMIT @pr_limit OFFSET @pr_offset) AS rows';
+    const results = queryMatneoObjects_(sql, params, {
+      allowRestiProgressPreview: true, maxRows: 1, useQueryCache: false
+    });
+    const data = results.length === 1 ? results[0] : null;
+    if (!data || Number(data.source_factor_count) <= 0 ||
+        Number(data.source_factor_count) !== Number(data.unique_factor_count) ||
+        Number(data.source_factor_count) !== Number(data.scoped_factor_count) ||
+        Number(data.run_count) !== 1 || Number(data.display_violations) !== 0 ||
+        !data.snapshot || data.snapshot.publication_status !== 'CANDIDATE_ONLY_NOT_PUBLISHED') {
+      throw matneoClientError_('Pratinjau kandidat belum memenuhi pemeriksaan keanggotaan atau kualitas.', 'RESTI_PREVIEW_HOLD');
+    }
+    // No unmasked identifiers, raw clinical JSON or internal encounter IDs
+    // are returned by the SELECT. Audit without patient or search text.
+    logMatneoAccess_(actor, 'LBR_RESTI_PROGRESS_PREVIEW', 'EPISODE_FACTOR_LIST', null,
+      { resultCount: (data.rows || []).length });
+    return { snapshot: data.snapshot, summary: data.summary, rows: data.rows || [],
+      facilities: data.facilities || [], factors: data.factors || [],
+      total: Number(data.total), totalEpisodes: Number(data.total_episodes),
+      page: pagination.page, pageSize: pagination.pageSize };
+  });
+}
