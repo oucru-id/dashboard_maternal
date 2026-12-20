@@ -14,8 +14,13 @@ The view follows the most recent successful candidate run, matches IDs to the
 current snapshot and preserves original safety colors and review flags. It
 exposes no names or NIK. The existing BNBA view provides the identity and
 verified operational Puskesmas/desa in the server-side join. Unmapped records
-remain visible in a separate bucket. One row is an episode-factor, not one
-mother. No automatic green upgrades or clinical release.
+remain visible in a separate bucket. Presentation-only aliases (the known 20 LBR
+Puskesmas names, optionally with the Puskesmas prefix) are canonicalized in the
+preview server grouping, list, and filter. Raw QA from query 06 may show names
+with and without prefix separately; combine those known aliases when comparing.
+Unknown labels stay visible. This does not change operational geography or access.
+One row is an episode-factor, not one mother. No automatic green upgrades or
+clinical release.
 
 ## Isolated development deployment (not yet performed)
 
