@@ -47,6 +47,19 @@ assert.equal(captured.params.find(p=>p.name==='pr_pkm').value,pkm);
 assert.ok(!captured.sql.includes(pkm));
 assert.match(captured.sql,/LIMIT @pr_limit OFFSET @pr_offset/);
 assert.match(captured.sql,/GROUP BY puskesmas/);
+// Same canonical labels feed SQL grouping, rows, and bound filters.
+for (const name of ['GUNUNGSARI','LINGSAR','MENINTING','SEKOTONG']) {
+  const alias = 'Puskesmas ' + name.toLowerCase();
+  query({puskesmas:alias});
+  assert.equal(captured.params.find(p=>p.name==='pr_pkm').value,name);
+  assert.ok(captured.sql.includes("WHEN 'PUSKESMAS "+name+"' THEN '"+name+"'"));
+  assert.equal(ctx.lbrRestiProgressPkmLabel_(name),name);
+}
+assert.equal(ctx.lbrRestiProgressPkmLabel_('BELUM TERPETAKAN'),'BELUM TERPETAKAN');
+assert.equal(ctx.lbrRestiProgressPkmLabel_('Puskesmas UNKNOWN'),'Puskesmas UNKNOWN');
+assert.equal(ctx.lbrRestiProgressPkmLabel_(''),'');
+assert.match(captured.sql,/ELSE COALESCE\(NULLIF\(TRIM\(/);
+
 assert.match(captured.sql,/REPEAT\('\*'/);
 assert.equal(captured.opts.maxRows,1);
 assert.equal(captured.opts.useQueryCache,false);
