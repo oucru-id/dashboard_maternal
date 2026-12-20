@@ -28,6 +28,23 @@ function assertSqlParens(sql) {
   assert.equal(quote,'','Unterminated SQL literal');
   assert.equal(depth,0,'Unbalanced SQL parentheses');
 }
+// Check generated explicit aliases and CTE names against GoogleSQL reserved
+// words. SELECT AS STRUCT is a grammar construct, not an alias.
+// Reference: cloud.google.com/bigquery/docs/reference/standard-sql/lexical
+const reservedGoogleSql = new Set((
+  'ALL AND ANY ARRAY AS ASC ASSERT_ROWS_MODIFIED AT BETWEEN BY CASE CAST COLLATE CONTAINS CREATE CROSS CUBE CURRENT DEFAULT DEFINE DESC DISTINCT ELSE END ENUM ESCAPE EXCEPT EXCLUDE EXISTS EXTRACT FALSE FETCH FOLLOWING FOR FROM FULL GRAPH_TABLE GROUP GROUPING GROUPS HASH HAVING IF IGNORE IN INNER INTERSECT INTERVAL INTO IS JOIN LATERAL LEFT LIKE LIMIT LOOKUP MERGE NATURAL NEW NO NOT NULL NULLS OF ON OR ORDER OUTER OVER PARTITION PRECEDING PROTO QUALIFY RANGE RECURSIVE RESPECT RIGHT ROLLUP ROWS SELECT SET SOME STRUCT TABLESAMPLE THEN TO TREAT TRUE UNBOUNDED UNION UNNEST USING WHEN WHERE WINDOW WITH WITHIN'
+).split(' '));
+function assertSqlIdentifiers(sql) {
+  // Omit quoted literals and identifiers from the lexical scan.
+  const flat = sql.replace(/'(?:\\.|''|[^'])*'|"(?:\\.|""|[^"])*"|`[^`]*`/g,' ');
+  const cleaned = flat.replace(/\bSELECT\s+AS\s+STRUCT\b/gi,'SELECT');
+  for (const [,alias] of cleaned.matchAll(/\bAS\s+([A-Za-z_][A-Za-z0-9_]*)\b/gi)) {
+    assert.ok(!reservedGoogleSql.has(alias.toUpperCase()),'Reserved SQL alias: '+alias);
+  }
+  for (const [,cte] of cleaned.matchAll(/(?:\bWITH|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s*\(/gi)) {
+    assert.ok(!reservedGoogleSql.has(cte.toUpperCase()),'Reserved SQL CTE: '+cte);
+  }
+}
 const ctx = vm.createContext({
   console:{info:()=>{},error:()=>{},warn:msg=>warnings.push(JSON.parse(msg))},
   PropertiesService:{getScriptProperties:()=>({getProperty:key=>props[key]})},
@@ -44,6 +61,7 @@ const ctx = vm.createContext({
       return registryScopes.filter(s=>s.is_active===true);
     }
     assertSqlParens(sql);
+    assertSqlIdentifiers(sql);
     calls++;captured={sql,params,opts};return [result];
   }
 });
@@ -76,7 +94,7 @@ assert.equal(calls,0);
 assert.throws(()=>query({color:'invalid'}),/Warna tidak valid/);
 assert.throws(()=>query({scope:'invalid'}),/Status pemantauan tidak valid/);
 const valid={source_factor_count:100,unique_factor_count:100,mapped_factor_count:100,scoped_factor_count:100,scoped_unique_factor_count:100,
- run_count:1,display_violations:0,snapshot:{publication_status:'CANDIDATE_ONLY_NOT_PUBLISHED'},summary:{},rows:[],facilities:[],factors:[],total:0,total_episodes:0};
+ run_count:1,display_violations:0,snapshot:{publication_status:'CANDIDATE_ONLY_NOT_PUBLISHED'},summary:{},result_rows:[],facilities:[],factors:[],total:0,total_episodes:0};
 result=valid;
 const pkm="X' OR 1=1 --";
 const out=query({puskesmas:pkm,scope:'01_KANDIDAT_AKTIF_SEBELUM_HPL'},2,200);
@@ -87,6 +105,18 @@ assert.equal(captured.params.find(p=>p.name==='pr_offset').value,50);
 assert.equal(captured.params.find(p=>p.name==='pr_pkm').value,pkm);
 assert.ok(!captured.sql.includes(pkm));
 assert.match(captured.sql,/LIMIT @pr_limit OFFSET @pr_offset/);
+assert.match(captured.sql,/OFFSET @pr_offset\) AS result_rows$/);
+assert.throws(()=>assertSqlIdentifiers(captured.sql.replace(/AS result_rows$/,'AS rows')),/Reserved SQL alias: rows/);
+assert.ok(Array.isArray(out.rows));
+assert.equal(Object.hasOwn(out,'result_rows'),false);
+// Non-empty BigQuery array maps to the existing browser-facing rows field.
+result={...valid,total:1,total_episodes:1,result_rows:[{factor_code:'ANEMIA'}]};
+const populated=query();
+assert.equal(populated.rows.length,1);
+assert.equal(populated.rows[0].factor_code,'ANEMIA');
+assert.equal(Object.hasOwn(populated,'result_rows'),false);
+result=valid;
+
 assert.match(captured.sql,/GROUP BY puskesmas/);
 assert.match(captured.sql,/ANY_VALUE\(candidate_latest_anc\) AS latest_anc/);
 // Reproduce the exact live failure: COUNTIF's outer close was missing
