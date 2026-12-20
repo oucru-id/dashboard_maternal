@@ -146,7 +146,7 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
       ' OR (evidence_presentation_color=\'GREEN\' AND (review_required OR explicit_history_loss OR episode_or_date_hold OR factor_evidence_conflict OR latest_source_review_required IS TRUE OR last_positive_date IS NULL OR last_negative_date IS NULL OR last_negative_date<=last_positive_date)) ' +
       ' OR (explicit_history_loss AND (evidence_presentation_color!=\'YELLOW\' OR NOT review_required)) ' +
       ' OR (evidence_presentation_color IS DISTINCT FROM original_safety_color AND NOT ' +
-      '(original_safety_color=\'YELLOW\' AND evidence_presentation_color=\'RED\' AND source_review_positive_highlight AND review_required AND evidence_quality_status=\'SOURCE_REVIEW_ONLY\')) ' +
+      '(original_safety_color=\'YELLOW\' AND evidence_presentation_color=\'RED\' AND source_review_positive_highlight AND review_required AND evidence_quality_status=\'SOURCE_REVIEW_ONLY\'))) ' +
       ' FROM progress) AS display_violations, ' +
       ' (SELECT AS STRUCT ANY_VALUE(candidate_run_id) AS candidate_run_id, ' +
       ' ANY_VALUE(snapshot_qa_completed_at) AS assessed_at, ' +
@@ -180,18 +180,33 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     const scopedCount = data && Number(data.scoped_factor_count);
     const selectedCount = data && Number(data.total);
     const selectedEpisodes = data && Number(data.total_episodes);
-    if (!data || !Number.isSafeInteger(sourceCount) || sourceCount <= 0 ||
-        sourceCount !== Number(data.unique_factor_count) ||
-        sourceCount !== Number(data.mapped_factor_count) ||
-        !Number.isSafeInteger(scopedCount) || scopedCount < 0 || scopedCount > sourceCount ||
-        scopedCount !== Number(data.scoped_unique_factor_count) ||
-        (countyPreview && scopedCount !== sourceCount) ||
-        !Number.isSafeInteger(selectedCount) || selectedCount < 0 || selectedCount > scopedCount ||
-        !Number.isSafeInteger(selectedEpisodes) || selectedEpisodes < 0 || selectedEpisodes > selectedCount ||
-        !Array.isArray(data.rows) || data.rows.length > pagination.pageSize ||
-        data.rows.length > selectedCount ||
-        Number(data.run_count) !== 1 || Number(data.display_violations) !== 0 ||
-        !data.snapshot || data.snapshot.publication_status !== 'CANDIDATE_ONLY_NOT_PUBLISHED') {
+    // The diagnostic log contains only failed predicate codes, not global
+    // counts, clinical records, patient identifiers or user search text.
+    const failedChecks = [];
+    if (!data) {
+      failedChecks.push('RESPONSE_MISSING');
+    } else {
+      if (!Number.isSafeInteger(sourceCount) || sourceCount <= 0) failedChecks.push('CANDIDATE_EMPTY_OR_INVALID');
+      if (sourceCount !== Number(data.unique_factor_count)) failedChecks.push('DUPLICATE_FACTORS');
+      if (sourceCount !== Number(data.mapped_factor_count)) failedChecks.push('GEOGRAPHY_MEMBERSHIP');
+      if (!Number.isSafeInteger(scopedCount) || scopedCount < 0 || scopedCount > sourceCount ||
+          scopedCount !== Number(data.scoped_unique_factor_count) ||
+          (countyPreview && scopedCount !== sourceCount)) failedChecks.push('SCOPED_MEMBERSHIP');
+      if (!Number.isSafeInteger(selectedCount) || selectedCount < 0 || selectedCount > scopedCount ||
+          !Number.isSafeInteger(selectedEpisodes) || selectedEpisodes < 0 || selectedEpisodes > selectedCount ||
+          !Array.isArray(data.rows) || data.rows.length > pagination.pageSize ||
+          data.rows.length > selectedCount) failedChecks.push('PAGED_RESPONSE');
+      if (Number(data.run_count) !== 1) failedChecks.push('CANDIDATE_RUN_COUNT');
+      if (Number(data.display_violations) !== 0) failedChecks.push('DISPLAY_SAFETY');
+      if (!data.snapshot || data.snapshot.publication_status !== 'CANDIDATE_ONLY_NOT_PUBLISHED') {
+        failedChecks.push('PUBLICATION_STATUS');
+      }
+    }
+    if (failedChecks.length) {
+      console.warn(JSON.stringify({
+        severity: 'WARNING', component: 'matneo_v2', operation: 'getLbrRestiProgressPreview',
+        checks: failedChecks
+      }));
       throw matneoClientError_('Pratinjau kandidat belum memenuhi pemeriksaan keanggotaan atau kualitas.', 'RESTI_PREVIEW_HOLD');
     }
     // No unmasked identifiers, raw clinical JSON or internal encounter IDs
