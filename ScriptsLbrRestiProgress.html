@@ -200,7 +200,8 @@
       link.download = 'resti-kandidat-' + area + '-' + new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Makassar'}).replace(/[^0-9-]/g,'-') + '.csv';
       document.body.appendChild(link);
       try { link.click(); } finally { link.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
-      status.textContent = rpNum(data.total) + ' baris siap diimpor ke Google Sheets.';
+      status.textContent = rpNum(data.total) + ' baris siap diimpor ke Google Sheets. ' +
+        (data.nikMasked === false ? 'NIK lengkap — impor sebagai teks.' : 'NIK disamarkan sesuai izin akun.');
     } catch (error) {
       if (stillCurrent()) status.textContent = (error && error.message) || 'Ekspor CSV gagal disiapkan.';
     } finally {

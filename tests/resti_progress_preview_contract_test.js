@@ -301,7 +301,18 @@ assert.match(csvResult.csv,/EPUS: Hb 9\.2 g\/dL/);
 assert.match(csvResult.csv,/SIGIZI: ANEMIA_RINGAN \[INDIKASI RISIKO; REVIEW SUMBER\]/);
 assert.match(csvResult.csv,/EPUS \| SIGIZI/);
 assert.match(csvResult.csv,/EPUS: Hb 11\.8 g\/dL \[BUKTI NEGATIF\]/);
-assert.match(csvResult.csv,/CANDIDATE_ONLY_NOT_PUBLISHED/);
+const expectedHeaders = [
+ 'Nama ibu','NIK','Puskesmas','Desa','Faktor risiko','HPHT','HPL',
+ 'Tanggal bukti awal positif','Hasil bukti awal','Sumber bukti awal',
+ 'Tanggal bukti terakhir','Hasil bukti terakhir','Sumber bukti terakhir',
+ 'Warna','ANC terakhir','Status kehamilan','Kelompok baseline','Episode kehamilan'
+];
+const parseLine = line => Array.from(line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g), m=>m[1].replace(/""/g,'"'));
+assert.deepEqual(parseLine(csvResult.csv.split('\r\n')[0]),expectedHeaders);
+for(const line of csvResult.csv.trimEnd().split('\r\n')) assert.equal(parseLine(line).length,18);
+assert.equal(parseLine(csvResult.csv.split('\r\n')[1])[17],'MATNEO_TEST_0');
+assert.equal(csvResult.nikMasked,true);
+assert.doesNotMatch(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
 assert.match(csvResult.csv,/1234\*\*\*\*\*\*\*\*5678/);
 assert.match(csvResult.csv,/"'  =BAD\(""x""\)"/);
 assert.match(csvResult.csv,/"Mock, ""Ibu"" 1"/);
@@ -347,6 +358,34 @@ const beforeNoPkm=calls;
 assert.throws(()=>exp({}),/Pilih satu Puskesmas/);
 assert.equal(calls,beforeNoPkm);
 assert.equal(exp().total,123);
+// Full-NIK permission must come from the registry, for all authorized roles.
+// Synthetic NIK includes leading zero and exceeds spreadsheet-safe precision.
+const testNik='0123456789012345';
+const fullRows=exportRows.map(r=>({...r,nik_display:testNik}));
+for (const [r, scopes] of [
+ ['admin',[]],['puskesmas',[pkmScope('GERUNG')]],['bidan',[bidanScope('GERUNG','Desa A','Bidan A')]]
+]) {
+ role(r,scopes); account.can_view_full_nik=true;
+ result={...expValid,result_rows:fullRows,...(r==='admin'?{scoped_factor_count:250,scoped_unique_factor_count:250}:{})};
+ const full=exp();
+ assert.equal(full.nikMasked,false);
+ assert.equal(parseLine(full.csv.split('\r\n')[1])[1],testNik);
+ assert.match(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
+ if (r==='puskesmas') assert.match(captured.sql,/d\.puskesmas_penanggung_jawab = @lbr_facility_0/);
+ if (r==='bidan') assert.match(captured.sql,/d\.nama_bidan_penanggung_jawab = @lbr_bidan_0_b/);
+ // The ordinary paginated preview remains masked even when export is allowed.
+ result={...result,result_rows:exportRows.slice(0,50)};
+ query({puskesmas:'GERUNG'});
+ assert.doesNotMatch(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
+ // Revoking the full-NIK permission takes effect on the next request.
+ account.can_view_full_nik=false;
+ result={...result,result_rows:exportRows};
+ const masked=exp({puskesmas:'GERUNG',canViewFullNik:true});
+ assert.equal(masked.nikMasked,true);
+ assert.equal(parseLine(masked.csv.split('\r\n')[1])[1],'1234********5678');
+ assert.doesNotMatch(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
+}
+assert.match(ctx.lbrRestiCsvEvidence_([{source_system:'EPUS',positive:true}],3),/2 bukti lain/);
 // Requesting outside the actor's geography cannot expand the SELECT, and
 // a zero intersection cannot be exported as a nonempty file.
 role('puskesmas',[pkmScope('GERUNG')]);
@@ -359,4 +398,4 @@ assert.match(script,/context.total/);
 assert.match(script,/if \(!stillCurrent\(\)\) return/);
 assert.match(script,/URL\.createObjectURL\(blob\)/);
 assert.match(markup,/id="rpExport"/);
-console.log('RESTI_CSV_EXPORT_CONTRACT_OK 123-over-page-size rows one-run exact-count duplicate-denied masked-NIK escaped-formulas pkm-and-bidan-scopes');
+console.log('RESTI_CSV_EXPORT_CONTRACT_OK 123-over-page-size rows one-run exact-count duplicate-denied exact-18-headers permission-gated-full-NIK escaped-formulas pkm-and-bidan-scopes');
