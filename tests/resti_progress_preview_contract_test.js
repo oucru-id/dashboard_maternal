@@ -373,16 +373,23 @@ for (const [r, scopes] of [
  assert.match(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
  if (r==='puskesmas') assert.match(captured.sql,/d\.puskesmas_penanggung_jawab = @lbr_facility_0/);
  if (r==='bidan') assert.match(captured.sql,/d\.nama_bidan_penanggung_jawab = @lbr_bidan_0_b/);
- // The ordinary paginated preview remains masked even when export is allowed.
- result={...result,result_rows:exportRows.slice(0,50)};
- query({puskesmas:'GERUNG'});
- assert.doesNotMatch(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
+ // The paginated preview honors the same registry permission as export.
+ result={...result,result_rows:fullRows.slice(0,50)};
+ const fullPreview=query({puskesmas:'GERUNG'});
+ assert.equal(fullPreview.nikMasked,false);
+ assert.equal(fullPreview.rows[0].nik_display,testNik);
+ assert.match(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
  // Revoking the full-NIK permission takes effect on the next request.
  account.can_view_full_nik=false;
  result={...result,result_rows:exportRows};
  const masked=exp({puskesmas:'GERUNG',canViewFullNik:true});
  assert.equal(masked.nikMasked,true);
  assert.equal(parseLine(masked.csv.split('\r\n')[1])[1],'1234********5678');
+ assert.doesNotMatch(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
+ result={...result,result_rows:exportRows.slice(0,50)};
+ const maskedPreview=query({puskesmas:'GERUNG',canViewFullNik:true});
+ assert.equal(maskedPreview.nikMasked,true);
+ assert.equal(maskedPreview.rows[0].nik_display,'1234********5678');
  assert.doesNotMatch(captured.sql,/CAST\(d\.nik AS STRING\) AS nik_display/);
 }
 assert.match(ctx.lbrRestiCsvEvidence_([{source_system:'EPUS',positive:true}],3),/2 bukti lain/);
@@ -398,4 +405,9 @@ assert.match(script,/context.total/);
 assert.match(script,/if \(!stillCurrent\(\)\) return/);
 assert.match(script,/URL\.createObjectURL\(blob\)/);
 assert.match(markup,/id="rpExport"/);
-console.log('RESTI_CSV_EXPORT_CONTRACT_OK 123-over-page-size rows one-run exact-count duplicate-denied exact-18-headers permission-gated-full-NIK escaped-formulas pkm-and-bidan-scopes');
+assert.match(markup,/id="rpNikHeader"/);
+assert.match(script,/const nikMasked = data.nikMasked !== false/);
+assert.match(script,/rpDetail\(row,nikMasked\)/);
+assert.match(script,/add\(nikMasked === false \? 'NIK' : 'NIK tersamar'/);
+assert.match(script,/rpEl\('rpNikHeader'\)\.textContent = 'Nama ibu \/ NIK tersamar'/);
+console.log('RESTI_CSV_EXPORT_CONTRACT_OK 123-over-page-size rows one-run exact-count duplicate-denied exact-18-headers permission-gated-full-NIK-preview-and-export escaped-formulas pkm-and-bidan-scopes');

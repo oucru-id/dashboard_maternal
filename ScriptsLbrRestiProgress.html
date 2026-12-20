@@ -26,6 +26,7 @@
     ['rpState','rpSnapshot','rpCount','rpPage'].forEach(id => rpEl(id).textContent = '');
     if (rpEl('rpDetail').open) rpEl('rpDetail').close();
     rpEl('rpPrev').disabled = rpEl('rpNext').disabled = true;
+    rpEl('rpNikHeader').textContent = 'Nama ibu / NIK tersamar';
     RestiProgressState.exportContext = null;
     rpEl('rpExport').disabled = true;
     rpEl('rpExport').textContent = 'Export CSV';
@@ -73,11 +74,11 @@
   function rpColorLabel(color) {
     return ({ RED: 'Indikasi risiko', GREEN: 'Bukti negatif lebih baru', YELLOW: 'Perlu review' })[color] || 'Status belum tersedia';
   }
-  function rpDetail(row) {
+  function rpDetail(row, nikMasked) {
     const box = rpEl('rpDetailContent'); box.replaceChildren();
     const add = (label, value) => rpText(box,'p',label + ': ' + value,'rp-detail-line');
     add('Nama ibu', row.nama_ibu || 'Belum tersedia');
-    add('NIK tersamar', row.nik_display || 'Belum tersedia');
+    add(nikMasked === false ? 'NIK' : 'NIK tersamar', row.nik_display || 'Belum tersedia');
     add('Wilayah', row.puskesmas + ' / ' + row.desa);
     add('Faktor',rpLabel(row.factor_code));
     add('Status kehamilan kandidat',row.status_kehamilan || 'Belum tersedia');
@@ -103,6 +104,8 @@
     rpEl('rpDetail').showModal();
   }
   function rpRender(data, filters) {
+    const nikMasked = data.nikMasked !== false;
+    rpEl('rpNikHeader').textContent = nikMasked ? 'Nama ibu / NIK tersamar' : 'Nama ibu / NIK';
     const ss = data.snapshot || {};
     // BigQuery TIMESTAMP may be encoded as epoch seconds.
     const stamp = Number(ss.assessed_at);
@@ -136,7 +139,7 @@
       if (row.review_required) rpText(status,'span','Perlu review: '+row.quality_label,'rp-review');
       tr.appendChild(status);
       const td = document.createElement('td'); const btn = rpText(td,'button','Detail','button button-secondary');
-      btn.type='button'; btn.addEventListener('click',()=>rpDetail(row)); tr.appendChild(td);
+      btn.type='button'; btn.addEventListener('click',()=>rpDetail(row,nikMasked)); tr.appendChild(td);
       rpEl('rpBody').appendChild(tr);
     });
     rpEl('rpCount').textContent = rpNum(data.total) + ' baris faktor · ' + rpNum(data.totalEpisodes) + ' episode sesuai semua filter.';

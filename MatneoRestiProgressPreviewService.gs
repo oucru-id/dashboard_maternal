@@ -97,7 +97,8 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     const f = lbrRestiProgressFilters_(rawFilters);
     const pagination = matneoPageRequest_(page, pageSize);
     const data = lbrRestiProgressData_(actor, f, pagination, false);
-    logMatneoAccess_(actor, 'LBR_RESTI_PROGRESS_PREVIEW', 'EPISODE_FACTOR_LIST', null,
+    logMatneoAccess_(actor, data.nikMasked ? 'LBR_RESTI_PROGRESS_PREVIEW' :
+      'LBR_RESTI_PROGRESS_PREVIEW_FULL_NIK', 'EPISODE_FACTOR_LIST', null,
       { resultCount: data.rows.length });
     return data;
   });
@@ -133,9 +134,9 @@ function lbrRestiProgressData_(actor, f, pagination, forExport) {
       'geo_membership AS (SELECT pregnancy_episode_id, COUNT(*) AS match_count FROM ' +
       getMatneoTablePath_('HIGH_RISK_DASHBOARD') + ' GROUP BY pregnancy_episode_id), ' +
       'geo AS (SELECT d.pregnancy_episode_id, d.nama_ibu, ' +
-      // Full NIK only for an explicit CSV export by a registry-authorized
-      // account. The ordinary preview table stays masked.
-      (forExport && actor.canViewFullNik === true ? 'CAST(d.nik AS STRING)' :
+      // Full NIK is selected as STRING for registry-authorized accounts.
+      // The same server-side geographic scope applies to preview and export.
+      (actor.canViewFullNik === true ? 'CAST(d.nik AS STRING)' :
         matneoMaskedIdentifierSql_('d.nik')) + ' AS nik_display, ' +
       geoPkm + ' AS puskesmas, ' + geoDesa + ' AS desa FROM ' +
       getMatneoTablePath_('HIGH_RISK_DASHBOARD') + ' d WHERE ' + where +
@@ -230,6 +231,7 @@ function lbrRestiProgressData_(actor, f, pagination, forExport) {
     return { snapshot: data.snapshot, summary: data.summary, rows: data.result_rows || [],
       facilities: data.facilities || [], factors: data.factors || [],
       total: selectedCount, totalEpisodes: selectedEpisodes,
+      nikMasked: actor.canViewFullNik !== true,
       scopeMode: countyPreview ? 'KABUPATEN' :
         actor.role === MATNEO_V2_ROLES.PUSKESMAS ? 'PUSKESMAS' : 'BIDAN_DESA',
       page: pagination.page, pageSize: pagination.pageSize };
