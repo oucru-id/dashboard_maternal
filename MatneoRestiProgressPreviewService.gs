@@ -1,6 +1,33 @@
 /** G2.2 restricted development preview. Never reads archives or writes data. */
 const LBR_RESTI_PROGRESS_CANDIDATE_VIEW_ = 'v_anc_resti_progress_dashboard_candidate_g22';
 
+// Label aliases only for known LBR Puskesmas. This does not assign episodes,
+// change verified geography, or authorize any additional user or facility.
+// Unexpected source labels remain visible rather than being guessed/matched.
+const LBR_RESTI_PROGRESS_PKM_LABELS_ = Object.freeze([
+  'BANYUMULEK','DASAN TAPEN','EYAT MAYANG','GERUNG','GUNUNGSARI',
+  'JEMBATAN KEMBAR','KEDIRI','KURIPAN','LABUAPI','LINGSAR','MENINTING',
+  'NARMADA','PELANGAN','PENIMBUNG','PERAMPUAN','SEDAU','SEKOTONG',
+  'SESELA','SIGERONGAN','SURANADI'
+]);
+
+function lbrRestiProgressPkmLabel_(value) {
+  const raw = normalizeMatneoText_(value, 'Puskesmas', 200) || '';
+  const name = raw.toUpperCase().replace(/^PUSKESMAS /, '');
+  if (LBR_RESTI_PROGRESS_PKM_LABELS_.indexOf(name) !== -1) return name;
+  return raw;
+}
+
+function lbrRestiProgressPkmLabelSql_(expr) {
+  // Simple CASE on a fixed allowlist; no string from the client becomes SQL.
+  const cases = LBR_RESTI_PROGRESS_PKM_LABELS_.map(function(name) {
+    return "WHEN '" + name + "' THEN '" + name + "' WHEN 'PUSKESMAS " +
+      name + "' THEN '" + name + "'";
+  }).join(' ');
+  return 'CASE UPPER(' + expr + ') ' + cases + ' ELSE ' + expr + ' END';
+}
+
+
 function lbrRestiProgressAllowed_(actor) {
   // A separate explicit email allowlist is required, even for registry admins.
   // This is development preview, not a general clinical permission or rollout.
@@ -31,7 +58,7 @@ function lbrRestiProgressFilters_(raw) {
   if (review && ['YES','NO'].indexOf(review) === -1) throw matneoClientError_('Review tidak valid.', 'INVALID_REVIEW');
   if (factor && !/^[A-Z][A-Z0-9_]*$/.test(factor)) throw matneoClientError_('Faktor tidak valid.', 'INVALID_FACTOR');
   return { scope: scope, color: color, review: review, factor: factor,
-    puskesmas: normalizeMatneoText_(f.puskesmas, 'Puskesmas', 200) || '',
+    puskesmas: lbrRestiProgressPkmLabel_(f.puskesmas),
     search: normalizeMatneoText_(f.search, 'Nama ibu', 80) || '' };
 }
 
@@ -56,8 +83,9 @@ function getLbrRestiProgressPreview(token, rawFilters, page, pageSize) {
     const where = lbrScopeWhere_(actor, lbrNormalizeFilters_({}), params);
     const candidate = '`' + MATNEO_V2_CONFIG.PROJECT_ID + '.' +
       MATNEO_V2_CONFIG.DATASET_ID + '.' + LBR_RESTI_PROGRESS_CANDIDATE_VIEW_ + '`';
-    const geoPkm = "COALESCE(NULLIF(TRIM(" + lbrOperationalPuskesmasSql_('d') +
+    const geoPkmRaw = "COALESCE(NULLIF(TRIM(" + lbrOperationalPuskesmasSql_('d') +
       "),''),'BELUM TERPETAKAN')";
+    const geoPkm = lbrRestiProgressPkmLabelSql_(geoPkmRaw);
     const geoDesa = "COALESCE(NULLIF(TRIM(" + lbrOperationalDesaSql_('d') +
       "),''),'BELUM TERPETAKAN')";
     // Single statement snapshot: metadata, facility groups, KPI and paged
