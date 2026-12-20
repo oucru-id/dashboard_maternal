@@ -3,50 +3,73 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = name => fs.readFileSync(path.join(__dirname,'..',name),'utf8');
-const props = {};
-let actor = {email:'preview@example.org',role:'admin',canViewClinicalDetail:true,scopes:[]};
+const props = {MATNEO_ALLOWED_DOMAINS:'example.org'};
+let account = {email:'preview@example.org',role:'admin',is_active:true,can_view_clinical_detail:true};
+let signedIn = {email:account.email,role:'admin'};
+let registryScopes = [];
 let captured;
 let calls = 0;
 let result;
 const ctx = vm.createContext({
-  console,
+  console:{info:()=>{},error:()=>{}},
   PropertiesService:{getScriptProperties:()=>({getProperty:key=>props[key]})},
-  runMatneoOperation_:(_,fn)=>fn(),
-  matneoClientError_:(msg,code)=>Object.assign(Error(msg),{code}),
+  normalizeEmail_:v=>String(v||'').trim().toLowerCase(),
+  requireSession_:token=>{if(token!=='mock')throw Error('Expired session');return signedIn;},
   toBQParam_:(name,type,value)=>({name,type,value}),
-  logMatneoAccess_:()=>{},
-  queryObjects_:(sql,params,opts)=>{calls++;captured={sql,params,opts};return [result];}
+  queryObjects_:(sql,params,opts)=>{
+    if(sql.includes('matneo_app_security.users')) {
+      assert.equal(params.find(p=>p.name==='email').value,signedIn.email);
+      return [account];
+    }
+    if(sql.includes('matneo_app_security.user_scopes')) {
+      assert.match(sql,/is_active IS TRUE/);
+      return registryScopes.filter(s=>s.is_active===true);
+    }
+    calls++;captured={sql,params,opts};return [result];
+  }
 });
-['Config.gs','MatneoServiceHelpers.gs','MatneoQueryPolicy.gs','MatneoHighRiskDashboardService.gs','MatneoRestiProgressPreviewService.gs'].forEach(name=>vm.runInContext(source(name),ctx));
-ctx.lbrActor_ = ()=>actor;
+['Config.gs','MatneoServiceHelpers.gs','MatneoQueryPolicy.gs','MatneoAuthorizationService.gs',
+ 'MatneoHighRiskDashboardService.gs','MatneoRestiProgressPreviewService.gs'].forEach(name=>vm.runInContext(source(name),ctx));
 const query = (filters={},page=1,size=50)=>ctx.getLbrRestiProgressPreview('mock',filters,page,size);
-assert.equal(ctx.getLbrRestiProgressAccess('mock').allowed,false);
+const allowed = ()=>ctx.getLbrRestiProgressAccess('mock').allowed;
+const role = (value,scopes=[],legacyRole=value==='admin'?'admin':'matneo_scoped')=>{
+  account={email:'preview@example.org',role:value,is_active:true,can_view_clinical_detail:value==='admin',can_view_cross_region:false};
+  signedIn={email:account.email,role:legacyRole};
+  registryScopes=scopes;
+};
+const pkmScope=(name,verified=true,active=true)=>({scope_type:'PUSKESMAS',scope_id:name,is_verified:verified,is_active:active});
+const bidanScope=(puskesmas,desa,nama_bidan,verified=true,active=true)=>({scope_type:'BIDAN_DESA',scope_id:JSON.stringify({puskesmas,desa,nama_bidan}),is_verified:verified,is_active:active});
+assert.equal(allowed(),false);
 assert.throws(()=>query(),/belum diizinkan/);
 props.LBR_RESTI_PROGRESS_DEV_PREVIEW='true';
 props.LBR_RESTI_PROGRESS_PREVIEW_EMAILS='other@example.org';
 assert.throws(()=>query(),/belum diizinkan/);
 props.LBR_RESTI_PROGRESS_PREVIEW_EMAILS='preview@example.org';
-for (const role of ['kabupaten','puskesmas','bidan','reviewer']) {
- actor.role=role; assert.throws(()=>query(),/belum diizinkan/);
-}
-actor.role='admin';actor.canViewClinicalDetail=false;
+assert.equal(allowed(),true);
+account.can_view_clinical_detail=false;
 assert.throws(()=>query(),/belum diizinkan/);
-actor.canViewClinicalDetail=true;
+account.can_view_clinical_detail=true;
+for (const [r,scopes] of [['kabupaten',[]],['puskesmas',[pkmScope('GERUNG')]],['bidan',[bidanScope('GERUNG','A','Bidan A')]],['reviewer',[]]]) {
+ role(r,scopes);assert.throws(()=>query(),/belum diizinkan|Peran tidak diizinkan/);
+}
+role('admin');
 assert.equal(calls,0);
-assert.equal(ctx.getLbrRestiProgressAccess('mock').allowed,true);
 assert.throws(()=>query({color:'invalid'}),/Warna tidak valid/);
 assert.throws(()=>query({scope:'invalid'}),/Status pemantauan tidak valid/);
-const valid={source_factor_count:2,unique_factor_count:2,scoped_factor_count:2,run_count:1,display_violations:0,snapshot:{publication_status:'CANDIDATE_ONLY_NOT_PUBLISHED'},summary:{},rows:[],facilities:[],factors:[],total:0,total_episodes:0};
+const valid={source_factor_count:100,unique_factor_count:100,mapped_factor_count:100,scoped_factor_count:100,scoped_unique_factor_count:100,
+ run_count:1,display_violations:0,snapshot:{publication_status:'CANDIDATE_ONLY_NOT_PUBLISHED'},summary:{},rows:[],facilities:[],factors:[],total:0,total_episodes:0};
 result=valid;
 const pkm="X' OR 1=1 --";
 const out=query({puskesmas:pkm,scope:'01_KANDIDAT_AKTIF_SEBELUM_HPL'},2,200);
 assert.equal(out.pageSize,50);
 assert.equal(out.page,2);
+assert.equal(out.scopeMode,'KABUPATEN');
 assert.equal(captured.params.find(p=>p.name==='pr_offset').value,50);
 assert.equal(captured.params.find(p=>p.name==='pr_pkm').value,pkm);
 assert.ok(!captured.sql.includes(pkm));
 assert.match(captured.sql,/LIMIT @pr_limit OFFSET @pr_offset/);
 assert.match(captured.sql,/GROUP BY puskesmas/);
+assert.match(captured.sql,/ANY_VALUE\(candidate_latest_anc\) AS latest_anc/);
 // Same canonical labels feed SQL grouping, rows, and bound filters.
 for (const name of ['GUNUNGSARI','LINGSAR','MENINTING','SEKOTONG']) {
   const alias = 'Puskesmas ' + name.toLowerCase();
@@ -59,7 +82,6 @@ assert.equal(ctx.lbrRestiProgressPkmLabel_('BELUM TERPETAKAN'),'BELUM TERPETAKAN
 assert.equal(ctx.lbrRestiProgressPkmLabel_('Puskesmas UNKNOWN'),'Puskesmas UNKNOWN');
 assert.equal(ctx.lbrRestiProgressPkmLabel_(''),'');
 assert.match(captured.sql,/ELSE COALESCE\(NULLIF\(TRIM\(/);
-
 assert.match(captured.sql,/REPEAT\('\*'/);
 assert.equal(captured.opts.maxRows,1);
 assert.equal(captured.opts.useQueryCache,false);
@@ -67,8 +89,112 @@ const candidate='SELECT * FROM `spheres-lombok-barat.matneo_matching.v_anc_resti
 assert.throws(()=>ctx.assertMatneoReadOnlySql_(candidate),/tidak diizinkan/);
 assert.equal(ctx.assertMatneoReadOnlySql_(candidate,{allowRestiProgressPreview:true}),candidate);
 assert.throws(()=>ctx.assertMatneoReadOnlySql_('SELECT * FROM `spheres-lombok-barat.matneo_matching.t_high_risk_maternal_longitudinal_hr04_candidate_archive_v1`',{allowRestiProgressPreview:true}),/tidak diizinkan/);
-for(const invalid of [{source_factor_count:0},{unique_factor_count:1},{scoped_factor_count:1},{run_count:2},{display_violations:1},{snapshot:{publication_status:'PUBLISHED'}}]) {
+for(const invalid of [{source_factor_count:0},{unique_factor_count:1},{mapped_factor_count:99},{scoped_factor_count:99,scoped_unique_factor_count:99},
+ {run_count:2},{display_violations:1},{snapshot:{publication_status:'PUBLISHED'}}]) {
  result={...valid,...invalid};assert.throws(()=>query(),/belum memenuhi/);
+}
+// Regional accounts cannot enter without a separate deployment setting.
+role('puskesmas',[pkmScope('GERUNG')]);
+result={...valid,scoped_factor_count:2,scoped_unique_factor_count:2};
+assert.equal(allowed(),false);
+props.LBR_RESTI_PROGRESS_SCOPED_MODE='ALLOWLIST';
+props.LBR_RESTI_PROGRESS_PREVIEW_EMAILS='other@example.org';
+assert.equal(allowed(),false);
+assert.throws(()=>query(),/belum diizinkan/);
+props.LBR_RESTI_PROGRESS_PREVIEW_EMAILS='preview@example.org';
+assert.equal(allowed(),true);
+const regional=query({puskesmas:'NARMADA',desa:'Other Village',scope:'01_KANDIDAT_AKTIF_SEBELUM_HPL'});
+assert.equal(regional.scopeMode,'PUSKESMAS');
+assert.equal(regional.total,0);
+assert.equal(captured.params.find(p=>p.name==='pr_pkm').value,'NARMADA');
+assert.equal(captured.params.find(p=>p.name==='lbr_facility_0').value,'GERUNG');
+assert.match(captured.sql,/d\.puskesmas_penanggung_jawab = @lbr_facility_0/);
+assert.match(captured.sql,/mapping_qa_status = '04_MULTIPLE_BIDAN'/);
+assert.match(captured.sql,/puskesmas_mapping_status = 'MATCHED_PUSKESMAS_NAME'/);
+assert.match(captured.sql,/d\.puskesmas_penanggung_jawab IS NULL OR d\.puskesmas_penanggung_jawab IN \(@lbr_facility_0\)/);
+assert.match(captured.sql,/FROM progress p JOIN geo g USING\(pregnancy_episode_id\)/);
+assert.match(captured.sql,/FROM scope_rows GROUP BY puskesmas/);
+assert.match(captured.sql,/FROM selected ORDER BY puskesmas/);
+assert.match(captured.sql,/\(SELECT MAX\(last_anc_date\) FROM joined\) AS latest_anc/);
+assert.doesNotMatch(captured.sql,/ANY_VALUE\(candidate_latest_anc\) AS latest_anc/);
+for(const key of ['source_factor_count','mapped_factor_count','scoped_factor_count','scoped_unique_factor_count']) assert.equal(Object.hasOwn(regional,key),false);
+// Geographic filters can only narrow the scoped join, not select a new scope.
+assert.match(captured.sql,/FROM scope_rows WHERE \(@pr_pkm='' OR puskesmas=@pr_pkm\)/);
+const pkmSQL=captured;
+for(const invalid of [{scoped_factor_count:101,scoped_unique_factor_count:101},{scoped_unique_factor_count:1},{mapped_factor_count:98},{total:3},{total:1,total_episodes:2}]) {
+ result={...valid,scoped_factor_count:2,scoped_unique_factor_count:2,...invalid};assert.throws(()=>query(),/belum memenuhi/);
+}
+// Zero cases is a successful empty view, not an integrity failure or fallback.
+result={...valid,scoped_factor_count:0,scoped_unique_factor_count:0};
+assert.equal(query().total,0);
+role('bidan',[bidanScope('GERUNG','Desa A','Bidan A')]);
+result={...valid,scoped_factor_count:1,scoped_unique_factor_count:1};
+assert.equal(query({puskesmas:'NARMADA',bidan:'OTHER'}).scopeMode,'BIDAN_DESA');
+assert.equal(captured.params.find(p=>p.name==='lbr_bidan_0_p').value,'GERUNG');
+assert.equal(captured.params.find(p=>p.name==='lbr_bidan_0_d').value,'Desa A');
+assert.equal(captured.params.find(p=>p.name==='lbr_bidan_0_b').value,'Bidan A');
+assert.match(captured.sql,/d\.bidan_assignment_valid_flag IS TRUE/);
+assert.match(captured.sql,/d\.puskesmas_penanggung_jawab = @lbr_bidan_0_p AND d\.desa_penanggung_jawab = @lbr_bidan_0_d AND d\.nama_bidan_penanggung_jawab = @lbr_bidan_0_b/);
+const bidanSQL=captured;
+// Opt-in all verified is still restricted to scoped roles and active registry.
+props.LBR_RESTI_PROGRESS_SCOPED_MODE='ALL_VERIFIED';
+props.LBR_RESTI_PROGRESS_PREVIEW_EMAILS='';
+assert.equal(allowed(),true);
+role('admin');assert.equal(allowed(),false);
+role('kabupaten');assert.equal(allowed(),false);
+role('puskesmas',[pkmScope('GERUNG'),pkmScope('LINGSAR',false),pkmScope('NARMADA',true,false),bidanScope('SEKOTONG','X','Y')]);
+assert.equal(allowed(),true);
+query();
+assert.equal(captured.params.filter(p=>/^lbr_facility_\d+$/.test(p.name)).map(p=>p.value).join(','),'GERUNG');
+const beforeDenied=calls;
+for(const scopes of [[],[pkmScope('GERUNG',false)],[pkmScope('GERUNG',true,false)]]) {
+ role('puskesmas',scopes);assert.throws(()=>query(),/terverifikasi/);
+}
+role('bidan',[]);assert.equal(allowed(),false);assert.throws(()=>query(),/belum diizinkan/);
+role('bidan',[{scope_type:'BIDAN_DESA',scope_id:'broken',is_verified:true,is_active:true}]);
+assert.throws(()=>query(),/Scope bidan desa tidak valid/);
+role('bidan',[bidanScope('GERUNG','Desa A','Bidan A')],'user');
+assert.throws(()=>query(),/login MATNEO 2.0 terbatas/);
+role('bidan',[bidanScope('GERUNG','Desa A','Bidan A')]);account.is_active=false;
+assert.throws(()=>query(),/tidak aktif/);
+role('puskesmas',[pkmScope('GERUNG')]);signedIn.email='outside@outside.org';
+assert.throws(()=>query(),/Domain akun login/);
+role('puskesmas',[pkmScope('GERUNG')]);assert.throws(()=>ctx.getLbrRestiProgressPreview('expired',{},1,50));
+props.LBR_RESTI_PROGRESS_DEV_PREVIEW='false';assert.equal(allowed(),false);assert.throws(()=>query(),/belum diizinkan/);
+assert.equal(calls,beforeDenied);
+
+// Exercise the actual generated geographic WHERE in a local SQL fixture
+// where Node provides SQLite. Only dialect-specific RE2 literals are adapted.
+// BigQuery execution and IAM still need deployment smoke tests.
+let sqlite;
+try {sqlite=require('node:sqlite');} catch (_) {}
+if(sqlite) {
+ const db=new sqlite.DatabaseSync(':memory:');
+ db.function('REGEXP_REPLACE',(v,p,r)=>String(v??'').replace(new RegExp(p,'g'),r));
+ db.exec(`CREATE TABLE geo(id INT, puskesmas_penanggung_jawab TEXT, desa_penanggung_jawab TEXT, nama_bidan_penanggung_jawab TEXT,
+ bidan_assignment_valid_flag INT, mapping_qa_status TEXT, puskesmas_mapping_status TEXT,puskesmas_group_candidate TEXT);
+ INSERT INTO geo VALUES
+ (1,'GERUNG','Desa A','Bidan A',1,'OK','MATCHED_PUSKESMAS_NAME','GERUNG'),
+ (2,'GERUNG','Desa A','Bidan B',1,'OK','MATCHED_PUSKESMAS_NAME','GERUNG'),
+ (3,'GERUNG','Desa B','Bidan A',1,'OK','MATCHED_PUSKESMAS_NAME','GERUNG'),
+ (4,'NARMADA','Desa A','Bidan A',1,'OK','MATCHED_PUSKESMAS_NAME','NARMADA'),
+ (5,NULL,NULL,NULL,0,'04_MULTIPLE_BIDAN','MATCHED_PUSKESMAS_NAME','Puskesmas Gerung'),
+ (6,NULL,NULL,NULL,0,'04_MULTIPLE_BIDAN','MATCHED_PUSKESMAS_NAME','NARMADA'),
+ (7,NULL,NULL,NULL,0,'04_MULTIPLE_BIDAN','UNMATCHED','GERUNG'),
+ (8,NULL,NULL,NULL,0,'02_NO_ROSTER_MATCH','MATCHED_PUSKESMAS_NAME','GERUNG'),
+ (9,'NARMADA','Desa A','Bidan A',0,'04_MULTIPLE_BIDAN','MATCHED_PUSKESMAS_NAME','GERUNG'),
+ (10,'GERUNG','Desa A','Bidan A',0,'OK','MATCHED_PUSKESMAS_NAME','GERUNG'),
+ (11,NULL,NULL,NULL,0,'UNKNOWN','UNKNOWN',NULL);`);
+ const actualGeo=(capturedQuery)=>{
+  let predicate=capturedQuery.sql.split(' d WHERE ')[1].split(' QUALIFY ')[0];
+  predicate=predicate.replace(/\br'/g,"'");
+  const bindings=Object.fromEntries(capturedQuery.params.filter(p=>p.name.startsWith('lbr_')).map(p=>[p.name,p.value]));
+  return db.prepare('SELECT id FROM geo d WHERE '+predicate+' ORDER BY id').all(bindings).map(r=>r.id);
+ };
+ assert.deepEqual(actualGeo(pkmSQL),[1,2,3,5,10]);
+ assert.deepEqual(actualGeo(bidanSQL),[1]);
+ db.close();
+ console.log('RESTI_SCOPE_SQL_FIXTURE_OK exact-assignment cross-facility cross-village multiple-bidan contradictory-fallback unresolved');
 }
 const markup=source('PageLbrTable.html'), script=source('ScriptsLbrRestiProgress.html');
 new Function(script.replace('<script>','').replace('</script>',''));
@@ -77,5 +203,6 @@ assert.match(source('ScriptsLbrTable.html'),/resetLbrRestiProgress\(\)/);
 assert.match(script,/token!==AppState.token/);
 assert.match(script,/textContent/);
 assert.ok(!script.includes('innerHTML'));
+assert.match(script,/ANC terbaru dalam cakupan/);
 assert.match(source('index.html'),/include\('ScriptsLbrRestiProgress'\)/);
-console.log('RESTI_PROGRESS_PREVIEW_CONTRACT_OK access=explicit-admin-allowlist read-only scope=server pagination=50 failures=closed');
+console.log('RESTI_PROGRESS_PREVIEW_CONTRACT_OK access=admin+verified-regional role-gates scope=server no-global-counts pagination=50 failures=closed');
